@@ -84,26 +84,34 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         return;
     }
     let [area, foot] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-    let wide = area.width >= 110 && area.height >= 24;
+    let wide = area.width >= 110 && area.height >= 23;
+    let mut plan_shown = false;
     let area = if wide {
         let [main, side] =
             Layout::horizontal([Constraint::Min(1), Constraint::Length(SIDE)]).areas(area);
-        aside(f, app, side);
+        plan_shown = aside(f, app, side);
         main
     } else {
         area
     };
+    let least = if area.height < 15 { 1 } else { 3 };
     let bottom = match app.asking() {
-        Some(asking) => question(app, &asking, area),
+        Some(asking) => question(app, &asking, area, area.height.saturating_sub(least + 2)),
         None => input(app, area),
     };
+    let asked = bottom.lines.len() as u16 + 2;
     let listed = app.listed().len();
     let most = if app.list.is_some() { area.height as usize / 3 } else { 4 };
     let tasks = if listed == 0 { 0 } else { listed.min(most.max(1)) as u16 + 2 };
+    // The question or the message needs its room more than the list.
+    let tasks = match area.height.saturating_sub(least + asked) {
+        0..3 => 0,
+        free => tasks.min(free),
+    };
     let [body, list, ask] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(tasks),
-        Constraint::Length(bottom.lines.len() as u16 + 2),
+        Constraint::Length(asked),
     ])
     .areas(area);
     transcript(f, app, body, wide);
@@ -119,7 +127,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let x = (inner.x + column as u16).min(inner.right().saturating_sub(1));
         f.set_cursor_position((x, inner.y + line as u16));
     }
-    footer(f, app, foot, wide);
+    footer(f, app, foot, plan_shown);
 }
 
 /// What needs attention, for the corner of the conversation.
@@ -136,8 +144,9 @@ fn status(app: &App) -> Line<'static> {
     Line::from(out)
 }
 
-/// The column on the right: how sippy is doing, the project, the agent and the plan.
-fn aside(f: &mut Frame, app: &App, area: Rect) {
+/// The column on the right: how sippy is doing, the project, the plan and the agent. Returns
+/// whether there was room for the plan.
+fn aside(f: &mut Frame, app: &App, area: Rect) -> bool {
     let width = area.width as usize - 4;
     let i = &app.info;
     let row = |name: &str, value: String| {
@@ -188,7 +197,10 @@ fn aside(f: &mut Frame, app: &App, area: Rect) {
 
     let mut agent = vec![row("model", i.model.clone())];
     let worker = i.worker_model.as_deref().unwrap_or("your default");
-    agent.push(row("workers", format!("{worker}, {} at once", i.max_workers)));
+    // An older daemon does not say it.
+    if i.max_workers > 0 {
+        agent.push(row("workers", format!("{worker}, {} at once", i.max_workers)));
+    }
     if let Some(took) = i.took {
         agent.push(row("answer", format!("took {}", span(took))));
     }
@@ -265,11 +277,13 @@ fn aside(f: &mut Frame, app: &App, area: Rect) {
     if let Some((.., last)) = shown.last_mut() {
         last.height = area.bottom() - last.y;
     }
+    let plan_shown = shown.iter().any(|s| s.0 == "Plan");
     for (title, lines, at) in shown {
         let block =
             panel(Span::styled(format!(" {title} "), BOLD), DIM).padding(Padding::horizontal(1));
         f.render_widget(Paragraph::new(lines).block(block), at);
     }
+    plan_shown
 }
 
 /// A cup that steams while sippy works.
@@ -407,13 +421,13 @@ fn task_list(f: &mut Frame, app: &App, area: Rect) {
     let at = app.list.map(|i| i.min(listed.len().saturating_sub(1)));
     let first = at.map_or(0, |a| a.saturating_sub(rows.saturating_sub(1)));
     let (border, keys) = if at.is_some() {
+        // On the left: a small screen cuts the end.
         let keys = " Enter log · d diff · m merge · i write · s stop · r go on · x discard · o open · Esc ";
-        (fg(app.accent()), keys)
+        (fg(app.accent()), Line::styled(keys, DIM))
     } else {
-        (DIM, " Ctrl+T ")
+        (DIM, Line::styled(" Ctrl+T ", DIM).right_aligned())
     };
-    let block = panel(Span::styled(" Tasks ", BOLD), border)
-        .title_bottom(Line::styled(keys, DIM).right_aligned());
+    let block = panel(Span::styled(" Tasks ", BOLD), border).title_bottom(keys);
     let mut lines = Vec::new();
     for (i, t) in listed.iter().enumerate().skip(first).take(rows) {
         let mut l = vec![
@@ -434,7 +448,8 @@ fn task_list(f: &mut Frame, app: &App, area: Rect) {
             // One bar over the whole row, like the chosen song in a player.
             let used: usize = l.iter().map(Span::width).sum();
             l.push(Span::raw(" ".repeat((area.width as usize).saturating_sub(used + 2))));
-            let bar = BOLD.fg(Color::Black).bg(app.accent());
+            // Reversed, so that it can be read whatever the color is.
+            let bar = BOLD.fg(app.accent()).add_modifier(Modifier::REVERSED);
             l = l.into_iter().map(|s| Span::styled(s.content, bar)).collect();
         }
         lines.push(Line::from(l));
@@ -474,7 +489,8 @@ fn input(app: &App, area: Rect) -> Bottom {
     Bottom { title, style, lines, cursor: Some((line - first, column + 2)) }
 }
 
-fn question(app: &App, asking: &Asking, area: Rect) -> Bottom {
+/// At most `room` lines.
+fn question(app: &App, asking: &Asking, area: Rect, room: u16) -> Bottom {
     let width = (area.width as usize).saturating_sub(4);
     let mut lines = Vec::new();
     let mut add = |t: &str, style: Style| {
@@ -523,19 +539,36 @@ fn question(app: &App, asking: &Asking, area: Rect) -> Bottom {
             None => (String::new(), ""),
         },
     };
+    let room = room as usize;
+    let mut end = vec![String::new()];
+    for c in choices.split("   ") {
+        match end.last_mut() {
+            Some(l) if l.is_empty() => *l = c.to_owned(),
+            Some(l) if l.len() + 3 + c.len() <= width => *l += &format!("   {c}"),
+            _ => end.push(c.to_owned()),
+        }
+    }
+    if end.len() + 2 > room {
+        end.clear();
+    }
     // A long command must not hide its end: say how much is missing.
-    let most = (area.height as usize).saturating_sub(8).max(1);
+    let most = room.saturating_sub(end.len() + 1).max(1);
     if lines.len() > most {
-        let hidden = lines.len() - most;
-        lines.truncate(most);
+        let hidden = lines.len() - (most - 1);
+        lines.truncate(most - 1);
         lines.push(Line::styled(
             format!("… {hidden} MORE LINES NOT SHOWN. Make the window larger, or answer n."),
             fg(Color::Red),
         ));
     }
-    lines.push(Line::styled(choices, DIM));
-    let reply = app.reply.chars().rev().take(width.saturating_sub(4)).collect::<Vec<_>>();
-    let reply: String = reply.into_iter().rev().collect();
+    lines.extend(end.into_iter().map(|l| Line::styled(l, DIM)));
+    // The end of the answer is what is being typed.
+    let mut reply = app.reply.as_str();
+    while Span::raw(reply).width() + 4 > width && !reply.is_empty() {
+        let next = reply.char_indices().nth(1).map_or(reply.len(), |c| c.0);
+        reply = &reply[next..];
+    }
+    let reply = reply.to_owned();
     let column = 2 + Span::raw(&reply).width();
     let cursor = Some((lines.len(), column));
     lines.push(Line::from(vec![Span::styled("❯ ", fg(app.accent())), Span::raw(reply)]));
@@ -546,7 +579,8 @@ fn list(all: &[String]) -> String {
     all.iter().map(|c| format!("  {c}\n")).collect()
 }
 
-fn footer(f: &mut Frame, app: &App, area: Rect, wide: bool) {
+/// The plan, or the keys when the plan is shown elsewhere.
+fn footer(f: &mut Frame, app: &App, area: Rect, plan_shown: bool) {
     if app.offline {
         let t = "The connection to sippy ended. Enter connects again, Ctrl+C twice closes.";
         f.render_widget(Line::styled(t, fg(Color::Red)), area);
@@ -568,7 +602,7 @@ fn footer(f: &mut Frame, app: &App, area: Rect, wide: bool) {
         }
     };
     let left: Vec<_> = app.quotas.iter().filter_map(quota).collect();
-    let left = if wide {
+    let left = if plan_shown {
         " Enter send · Alt+Enter new line · Esc stop · PgUp/PgDn scroll · Ctrl+T tasks · /new"
             .to_owned()
     } else {

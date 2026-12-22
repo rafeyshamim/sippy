@@ -190,6 +190,55 @@ fn a_long_command_says_that_it_is_cut() {
     assert!(s.contains("MORE LINES NOT SHOWN") && s.contains("y = yes"), "{s}");
 }
 
+/// On any screen: what is missing, that it can be answered, and what is being typed.
+#[test]
+fn a_question_never_hides_its_end() {
+    for (w, h) in [(140, 50), (120, 30), (110, 24), (80, 24), (60, 16), (40, 12), (20, 8)] {
+        for tasks in 0..6 {
+            let mut a = app();
+            for id in 0..tasks {
+                a.apply(Reply::Task(task(id, TaskState::Running)));
+            }
+            a.apply(approval("q", &format!("{}rm -rf /", "echo\n".repeat(100))));
+            keys(&mut a, "n why");
+            let s = screen(&mut a, w, h);
+            assert!(s.contains("MORE") && s.contains("❯ n why"), "{w}x{h} {tasks}\n{s}");
+            let choices = ["y = yes", "a = always", "n REASON", "Tab = later"];
+            let all = choices.iter().all(|c| s.contains(c));
+            assert!(all || w < 40, "{w}x{h} {tasks}\n{s}");
+        }
+    }
+    let mut a = app();
+    a.apply(approval("q", "ls"));
+    keys(&mut a, &format!("n {}終", "日本".repeat(60)));
+    assert!(screen(&mut a, 60, 20).contains('終'));
+}
+
+#[test]
+fn the_plan_and_the_keys_are_on_every_screen() {
+    for (w, h) in [(140, 50), (120, 30), (110, 25), (110, 24), (80, 24), (60, 16)] {
+        let mut a = app();
+        for (window, percent) in [("five_hour", 83.0), ("seven_day", 41.0), ("other", 12.0)] {
+            a.apply(Reply::Quota(Quota {
+                agent: "claude".into(),
+                window: window.into(),
+                percent: Some(percent),
+                resets_at: Some(u64::MAX),
+                blocked: false,
+            }));
+        }
+        a.apply(Reply::Task(task(1, TaskState::Ready)));
+        a.list = Some(0);
+        let s = screen(&mut a, w, h);
+        assert!(s.contains("83%"), "{w}x{h}\n{s}");
+        assert!(s.contains("Enter log · d diff · m merge"), "{w}x{h}\n{s}");
+        assert_eq!(s.contains("╭ Project"), w >= 110, "{w}x{h}\n{s}");
+        a.list = None;
+        keys(&mut a, "typed");
+        assert!(screen(&mut a, 20, 6).contains("❯ typed"));
+    }
+}
+
 #[test]
 fn trust_shows_what_would_run() {
     let mut a = App::default();
