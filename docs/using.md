@@ -34,9 +34,51 @@ Trusting a project, "always allow" and opening Claude Code need the laptop.
 - Laptop and phone must be in the same network. From elsewhere you need a VPN such as Tailscale;
   never forward the port in your router.
 - Safari warns once, because sippy makes its own certificate.
-- There are no notifications: you see a question when you open the page.
+- The page itself sends no notifications. [Alerts](#alerts) do.
 - `sippy remote off` closes the page, `on` opens it again, `reset` forgets all phones. Lost phone:
   `sippy remote reset`.
+
+## Alerts
+
+sippy can write to you when something needs you or has finished and nobody is looking. It is off until
+you set up one of the two ways, or both. Both are free and need `curl`.
+
+**Telegram** (`sippy alerts telegram` on the laptop, about two minutes):
+
+1. In Telegram, open a chat with **@BotFather** (with the blue check mark) and send `/newbot`.
+2. He asks for a name (any, such as "my sippy") and then for a user name, which must be new and end in
+   "bot", such as `rosa_sippy_bot`.
+3. He answers with a token (numbers, a colon, letters). Copy it and paste it into the terminal. It stays
+   invisible.
+4. sippy shows a code to scan and a link. Open one of them on the phone and press **START**. The bot
+   writes to you at once.
+
+**Email** (`sippy alerts email`), through your own Gmail account, from you to you:
+
+1. Switch on 2-step verification at <https://myaccount.google.com/security>, if it is off.
+2. Open <https://myaccount.google.com/apppasswords>, enter the name "sippy" and press **Create**.
+3. Google shows 16 letters. In the terminal, enter your address and then these letters. They stay
+   invisible. Your normal password does not work. A test mail arrives.
+
+Google has no app passwords for some accounts: those of many companies and schools, with Advanced
+Protection, or with only security keys as the second step. When you change your Google password, all app
+passwords end; then set it up again.
+
+With both, mail is used only when Telegram fails. `sippy alerts` shows the state, `test` writes to you
+over both ways, `off` and `on` switch, `reset` deletes the secrets.
+
+When sippy writes:
+
+- A question or a permission: after 2 minutes without an answer, even if sippy is open somewhere.
+- A task that needs you, failed, is paused or is ready to merge, a reached limit of the plan, or an answer
+  that took longer than 2 minutes: if nobody did anything in that project for 2 minutes.
+- Not when it was answered in the meantime, and never twice. What comes close together is one message.
+  At most 10 messages an hour; the rest waits and comes together.
+- Without a network it tries four times in about 11 minutes, then writes one line into `daemon.log`.
+
+A message holds the project's name, the task's number and title, and what happened. It holds no commands,
+code, changes, file contents or paths. A title is written by the agent, so it can name what the task is
+about. Telegram and Google can read what goes through them.
 
 ## Start with the computer
 
@@ -65,6 +107,7 @@ max_workers = 1             # each one needs a few hundred MB and uses your plan
 min_free_gb = 3.0           # no new worker below this
 check_minutes = 15
 idle_minutes = 5            # then an idle agent process ends; the conversation stays
+alert_after_minutes = 2     # sippy writes when nobody reacted for this long; see Alerts
 accent = "#fa2d48"          # highlights: `#rrggbb`, or a name such as "cyan" for your theme's one
 ```
 
@@ -91,6 +134,7 @@ Numbers are refreshed when an answer ends, not all the time, so an idle sippy co
 | Conversations and tasks | `~/.local/share/sippy/sippy.db` |
 | Copies of the repository | `~/.local/share/sippy/worktrees/` (removed after merge or discard) |
 | Shared build output | `~/.cache/sippy/` (can be deleted at any time) |
+| Token and app password for alerts | `~/.local/share/sippy/alerts/` (only you can read it) |
 | Problems of the daemon | `~/.local/share/sippy/daemon.log` |
 
 ## Good to know

@@ -33,6 +33,26 @@ daemon like the terminal. It is off until the user sets it up.
 Limits: the certificate is our own, so on the first visit somebody in the same network could pretend to
 be the laptop; pair at home, not in a café. Someone with the unlocked phone and its Passwords app is you.
 
+## Alerts
+
+`crates/daemon/src/alerts.rs` sees every reply the clients of a project get, `alerts/rules.rs` decides,
+`alerts/post.rs` sends. No model is asked. While no news wait there is no timer.
+
+- A question ends with its answer. Any other news end when a client asks for something in that project; a
+  connection alone does not count, because an open window is not a reader.
+- Each message is one short-lived `curl`. The token (part of Telegram's address), the password and the
+  text go through its standard input, so `ps` shows none of them. `~/.curlrc` is not read.
+- The error of a failed message comes from our own list and never repeats what curl or the server said.
+  Refused token or password: a line in the conversation, once, and no more tries until a new set-up. If
+  the connection broke after all was sent, there is no second try there, so nothing comes twice.
+- Titles come from agents: one line, no control characters, quoted for curl, base64 in mails. Telegram
+  gets no formatting, and an invisible sign breaks everything that could become a link or an @name.
+- The receiver is only the private chat that sent the random code from the set-up.
+- The secrets are in `~/.local/share/sippy/alerts/` (0700, files 0600), with the same deny rules as the
+  phone's.
+- Tests lead curl to imitated servers with two variables that exist only in debug builds. Even there the
+  server needs a certificate for the real name.
+
 ## Protection against an agent that misbehaves
 
 | Risk | Answer |

@@ -25,10 +25,11 @@ target/release/sippy            # in a git repository; uses your Claude plan
 
 To install it for your user: `install -m755 target/release/sippy ~/.local/bin/`
 
-## From a phone, and at login
+## From a phone, alerts, and at login
 
 ```
 sippy remote            # a page for your phone, with one-time codes; off until you switch it on
+sippy alerts            # Telegram or email when something waits and nobody is looking; free
 sippy autostart on      # start sippy when you log in; asks first, changes no system files
 ```
 
