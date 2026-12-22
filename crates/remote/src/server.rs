@@ -32,7 +32,9 @@ const DEVICE_SECS: u64 = 400 * 86400;
 const FAILS: u32 = 5;
 const LOCKED_SECS: u64 = 900;
 const HASTE: Duration = Duration::from_secs(10);
-const CONNECTIONS: usize = 48;
+const CONNECTIONS: usize = 96;
+/// Of these for one address, so that one computer cannot lock the phones out.
+const EACH: usize = 24;
 const STREAMS: usize = 8;
 
 const PAGES: [(&str, &str, &str); 3] = [
@@ -118,6 +120,7 @@ pub async fn serve(paths: Paths, safe: Safe) -> Result<()> {
         streams: RefCell::default(),
     });
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let mut each: HashMap<IpAddr, Arc<Semaphore>> = HashMap::new();
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let mut hup = signal(SignalKind::hangup())?;
@@ -128,13 +131,16 @@ pub async fn serve(paths: Paths, safe: Safe) -> Result<()> {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 };
-                let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
                 if !nearby(peer.ip()) {
                     continue;
                 }
+                each.retain(|_, s| s.available_permits() < EACH);
+                let own = each.entry(peer.ip()).or_insert_with(|| Arc::new(Semaphore::new(EACH)));
+                let Ok(own) = own.clone().try_acquire_owned() else { continue };
+                let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
                 let (server, tls) = (server.clone(), tls.clone());
                 tokio::task::spawn_local(async move {
-                    let _slot = slot;
+                    let _slots = (slot, own);
                     if let Ok(Ok(s)) = tokio::time::timeout(HASTE, tls.accept(tcp)).await {
                         // A broken connection concerns nobody but the phone.
                         let _ = server.connection(s).await;

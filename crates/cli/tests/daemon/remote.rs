@@ -325,6 +325,24 @@ fn many_dead_pages_do_not_lock_a_phone_out() {
 }
 
 #[test]
+fn one_computer_cannot_take_all_connections() {
+    let w = World::new("checks = []");
+    let page = w.page();
+    // Another address in the network opens many and says nothing.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let _idle: Vec<_> = runtime.block_on(async {
+        let mut all = Vec::new();
+        for _ in 0..60 {
+            let s = tokio::net::TcpSocket::new_v4().unwrap();
+            s.bind("127.0.0.9:0".parse().unwrap()).unwrap();
+            all.push(s.connect((Ipv4Addr::LOCALHOST, page.port).into()).await.unwrap());
+        }
+        all
+    });
+    assert_eq!(page.phone().get("/").0, 200);
+}
+
+#[test]
 fn stop_and_off_and_on() {
     let mut w = World::new("checks = []");
     w.trusted();
