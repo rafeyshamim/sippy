@@ -62,3 +62,34 @@ fn a_signed_commit_is_shown_like_any_other() {
     let Reply::Info(i) = c.until(|r| matches!(r, Reply::Info(_))) else { unreachable!() };
     assert_eq!(i.head, format!("{} first", &id[..7]));
 }
+
+fn wait_for(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + LIMIT;
+    while !f() {
+        assert!(Instant::now() < end, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn tree(w: &World) -> String {
+    w.git(&["ls-tree", "--name-only", "HEAD"])
+}
+
+#[test]
+fn a_merge_brings_only_the_change_of_the_task() {
+    let w = World::new("checks = ['touch dropped']");
+    w.put("secret.txt", "x");
+    w.commit("oops");
+    let mut c = w.trusted();
+    c.create("write b.txt x");
+    c.task(1, TaskState::Ready);
+    // The user takes the last commit back while the task is ready.
+    fs::remove_file(w.repo().join("secret.txt")).unwrap();
+    w.put("c.txt", "x");
+    w.git(&["add", "-A"]);
+    w.git(&["commit", "-q", "--amend", "-m", "better"]);
+    c.send(Request::Merge { task: 1 });
+    c.task(1, TaskState::Merged);
+    assert_eq!(tree(&w), "a.txt\nb.txt\nc.txt\nsippy.toml");
+    assert_eq!(w.git(&["log", "--format=%s"]), "Change a file\nbetter\nfirst");
+}

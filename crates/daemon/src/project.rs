@@ -1645,7 +1645,7 @@ impl Project {
             return Ok(line);
         }
         // The branch moved on: bring that into the worktree and check the result there.
-        let conflicts = self.work(i).update(&head).await?;
+        let conflicts = self.work(i).update(&head, &commit).await?;
         self.workers[i].record.base = head;
         if !conflicts.is_empty() {
             let files = conflicts.join(", ");

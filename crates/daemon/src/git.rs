@@ -128,16 +128,20 @@ impl Repo {
         Ok(Some(commit))
     }
 
-    /// Brings a newer state of the user's branch into the worktree. Returns the files in
+    /// Puts the change of `commit` on top of `to` in the worktree. Returns the files in
     /// conflict; they then hold conflict marks.
-    pub async fn update(&self, to: &str) -> Result<Vec<String>> {
-        let merged = self
-            .run(&["merge", "-q", "--no-commit", "--no-ff", "--no-autostash", "--no-verify", to])
-            .await;
+    ///
+    /// Not a merge: that would also bring back what the user took out of the branch, for
+    /// example with an amended commit. It starts from what is noted, not from the files, so it
+    /// can be repeated after a crash, and what the checks left behind stays out.
+    pub async fn update(&self, to: &str, commit: &str) -> Result<Vec<String>> {
+        self.run(&["checkout", "-q", "-f", "--detach", to]).await?;
+        self.run(&["clean", "-q", "-f", "-d"]).await?;
+        let picked = self.run(&["cherry-pick", "--no-commit", commit]).await;
         let conflicts = self.run(&["diff", "--name-only", "--diff-filter=U"]).await?;
         let files: Vec<_> = conflicts.lines().map(str::to_owned).collect();
         if files.is_empty() {
-            merged?;
+            picked?;
         }
         Ok(files)
     }
