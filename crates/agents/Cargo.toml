@@ -1,0 +1,18 @@
+[package]
+name = "sippy-agents"
+description = "Runs Claude Code, Codex and Antigravity behind one interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+nix = { version = "0.32", default-features = false, features = ["signal", "user"] }
+serde_json.workspace = true
+sippy-core.workspace = true
+tokio.workspace = true
+uuid = { version = "1.29", default-features = false, features = ["v4", "std"] }
+
+[lints]
+workspace = true

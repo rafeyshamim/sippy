@@ -1,0 +1,13 @@
+[package]
+name = "sippy-core"
+description = "Shared types for sippy. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
