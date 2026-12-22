@@ -404,8 +404,10 @@ fn autostart_asks_and_writes_only_two_files() {
         "--user daemon-reload\n--user enable --now sippy.service sippy-remote.service\n"
     );
     let units = ["sippy.service", "sippy-remote.service"].map(|u| dir.join(u));
-    if let Ok(o) = Command::new("systemd-analyze").args(["--user", "verify"]).args(&units).output()
-    {
+    // Without a login there is no such folder, as in CI.
+    let mut verify = Command::new("systemd-analyze");
+    verify.env("XDG_RUNTIME_DIR", w.dir.join("run")).args(["--user", "verify"]).args(&units);
+    if let Ok(o) = verify.output() {
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
 
