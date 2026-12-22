@@ -168,7 +168,12 @@ impl Live {
     fn until(&mut self, f: impl Fn(&Reply) -> bool) -> Reply {
         let end = Instant::now() + LIMIT;
         while Instant::now() < end {
-            let r = serde_json::from_str(&self.line("data: ")).unwrap();
+            let line = self.line("");
+            if line == "event: projects" {
+                self.line("data: ");
+            }
+            let Some(line) = line.strip_prefix("data: ") else { continue };
+            let r = serde_json::from_str(line).unwrap();
             if f(&r) {
                 return r;
             }
@@ -192,6 +197,8 @@ fn working_from_a_phone() {
     let page = w.page();
     let mut p = page.paired();
     assert_eq!(p.projects()[0]["name"], "projekt ü");
+    let mut l = p.live();
+    assert_eq!(l.line("event: "), "projects", "a sign of life");
     let mut l = p.live();
     l.until(|r| matches!(r, Reply::Welcome(w) if w.trusted));
     assert_eq!(p.send(&l, Request::Say { text: "hello from outside".into() }).0, 200);

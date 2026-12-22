@@ -247,3 +247,17 @@ fn a_phone_that_wakes_up_before_its_network() {
     b.live();
     assert_eq!(b.js("$('text').value"), "half a thought");
 }
+
+#[test]
+fn a_dead_connection_is_noticed() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    // It looks open, but nothing comes any more; not even the signs of life.
+    b.js("source.close(); source = {readyState: 1, close() {}}; heard = Date.now() - 60000");
+    l.say("echo while you slept");
+    l.idle();
+    b.until("$('items').textContent.includes('while you slept')");
+}

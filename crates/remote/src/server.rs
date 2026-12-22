@@ -213,6 +213,12 @@ fn project_id(root: &Path) -> String {
     code::hash(&root.to_string_lossy())[..16].to_owned()
 }
 
+/// The projects as the page gets them.
+fn shown(list: &[proto::ProjectInfo]) -> Value {
+    let one = |p: &proto::ProjectInfo| json!({"id": project_id(&p.root), "name": p.name, "busy": p.busy, "waiting": p.waiting});
+    list.iter().map(one).collect()
+}
+
 type Answer = (&'static str, Vec<String>, Value);
 
 fn problem(status: &'static str, why: impl ToString) -> Answer {
@@ -289,12 +295,7 @@ impl Server {
         let mut v = json!({"paired": self.device(r).is_some(), "in": inside, "host": crate::state::host_name()});
         if inside {
             match self.projects().await {
-                Ok(p) => {
-                    let list = p.iter().map(|p| {
-                        json!({"id": project_id(&p.root), "name": p.name, "busy": p.busy, "waiting": p.waiting})
-                    });
-                    v["projects"] = list.collect();
-                }
+                Ok(p) => v["projects"] = shown(&p),
                 Err(e) => return problem("503 Service Unavailable", format!("{e:#}")),
             }
         }
@@ -437,7 +438,8 @@ impl Server {
                         if !paired || !self.valid(&session, &device) {
                             return Ok(());
                         }
-                        ": still here\n\n".into()
+                        // A sign of life too: without one the page connects again.
+                        format!("event: projects\ndata: {}\n\n", shown(&self.projects().await?))
                     }
                 };
                 let send = async {

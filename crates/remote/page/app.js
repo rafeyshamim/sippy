@@ -7,7 +7,8 @@ const make = (tag, cls, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
-let source, stream = "", tasks = [], questions = [], partial = "", busy = false;
+// `heard`: the last sign of life; the server gives one every 15 seconds.
+let source, heard = 0, stream = "", tasks = [], questions = [], partial = "", busy = false;
 // The part after "#" never leaves the phone by itself; it is sent once, for pairing.
 let pairing = location.hash.slice(1);
 if (pairing) history.replaceState(null, "", "/");
@@ -65,6 +66,8 @@ function open() {
   localStorage.setItem("project", $("project").value);
   source = new EventSource("/api/events?p=" + $("project").value);
   forget();
+  heard = Date.now();
+  source.addEventListener("projects", () => { heard = Date.now(); });
   source.addEventListener("stream", (e) => { forget(); stream = e.data; note(); });
   source.onmessage = (e) => apply(JSON.parse(e.data));
   source.onerror = () => {
@@ -221,6 +224,12 @@ $("close").onclick = () => $("page").close();
 $("logout").onclick = async () => { await call("/api/logout", {}); start(); };
 // An iPhone stops pages in the background. Coming back needs a fresh look.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !$("chat").hidden && (!source || source.readyState !== EventSource.OPEN)) start();
+  if (!document.hidden && !$("chat").hidden && (!source || source.readyState !== EventSource.OPEN || Date.now() - heard > 20000)) start();
 });
+// A connection can also end without a sign, for example when the laptop changes its network.
+setInterval(() => {
+  if (document.hidden || $("chat").hidden || Date.now() - heard < 40000) return;
+  heard = Date.now();
+  start();
+}, 5000);
 start();
