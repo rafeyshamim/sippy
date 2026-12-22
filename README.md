@@ -4,9 +4,10 @@ A local orchestration agent for the terminal. You talk to sippy; it splits the w
 runs Claude Code, Codex and Antigravity sessions in the background, checks the results
 and reports back.
 
-**Status: phase 1 of 5, works with imitated agents.** The terminal interface, the daemon, the
-orchestrator, one Claude worker, the phone page and the autostart are there. Not yet tried with the real Claude Code. Codex and
-Antigravity only work through `sippy run`; the orchestrator does not use them yet.
+**Status: phase 1 of 5.** The terminal interface, the daemon, the orchestrator, one Claude worker, the
+phone page and the autostart are there. Talking to the real Claude Code works; tasks (worker, checks,
+merge) have only run with imitated agents so far. Codex and Antigravity only work through `sippy run`;
+the orchestrator does not use them yet.
 
 - How to use it: [`docs/using.md`](docs/using.md)
 - How it works inside: [`docs/design.md`](docs/design.md)

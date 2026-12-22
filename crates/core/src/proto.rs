@@ -78,6 +78,7 @@ pub enum Reply {
         id: String,
     },
     Quota(Quota),
+    Info(Info),
     /// Something long to read: a diff, a log.
     Page {
         title: String,
@@ -132,6 +133,37 @@ pub struct Welcome {
     pub busy: bool,
     /// The part of the current answer that was already written.
     pub partial: String,
+    #[serde(default)]
+    pub info: Info,
+}
+
+/// Facts around the conversation, for the side of the screen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Info {
+    pub branch: String,
+    /// The last commit: short id and subject.
+    pub head: String,
+    /// Files that differ from it.
+    pub dirty: usize,
+    /// What the orchestrator runs on, as chosen or, once known, as the agent named it.
+    pub model: String,
+    /// The version of Claude Code, once known.
+    pub agent: Option<String>,
+    /// `None`: whatever Claude Code uses.
+    pub worker_model: Option<String>,
+    pub max_workers: usize,
+    /// All agents of this project since the daemon started or the conversation began.
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cached_tokens: u64,
+    /// Seconds since 1970 when the current answer was asked for.
+    pub since: Option<u64>,
+    /// How long the last answer took, in seconds.
+    pub took: Option<u64>,
+    pub free_gb: Option<f64>,
+    /// The user's color for highlights: a name or `#rrggbb`.
+    pub accent: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

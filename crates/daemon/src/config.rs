@@ -16,6 +16,8 @@ pub struct UserConfig {
     /// An agent process without work ends after this time, to free its memory. The
     /// conversation goes on with the next message.
     pub idle_minutes: u64,
+    /// Highlights in the terminal: a color name (your theme's version of it) or `#rrggbb`.
+    pub accent: String,
 }
 
 impl Default for UserConfig {
@@ -27,6 +29,7 @@ impl Default for UserConfig {
             min_free_gb: 3.0,
             check_minutes: 15,
             idle_minutes: 5,
+            accent: "#fa2d48".into(),
         }
     }
 }

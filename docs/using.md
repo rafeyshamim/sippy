@@ -65,9 +65,24 @@ max_workers = 1             # each one needs a few hundred MB and uses your plan
 min_free_gb = 3.0           # no new worker below this
 check_minutes = 15
 idle_minutes = 5            # then an idle agent process ends; the conversation stays
+accent = "#fa2d48"          # highlights: `#rrggbb`, or a name such as "cyan" for your theme's one
 ```
 
 `sippy stop` makes the daemon read it again.
+
+## The column on the right
+
+It shows up when the terminal has at least 110 columns and 24 rows.
+
+| Panel | What it says |
+|---|---|
+| sippy | the cup steams while something works, and asks (`?`) when it waits for you |
+| Project | last commit, files you have not committed, and the checks every task must pass |
+| Agent | model, how long the last answer took, tokens of this conversation and its workers, how much of the input came from Claude's cache (cheaper), free memory |
+| Plan | how much of your Claude plan is used, as Claude reports it |
+| Finished | the last five tasks that ended |
+
+Numbers are refreshed when an answer ends, not all the time, so an idle sippy costs nothing.
 
 ## Where things are
 

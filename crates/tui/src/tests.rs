@@ -23,6 +23,20 @@ fn hello() -> Welcome {
         quotas: vec![],
         busy: false,
         partial: String::new(),
+        info: Info {
+            branch: "main".into(),
+            head: "e31a41c Bump something".into(),
+            dirty: 3,
+            model: "claude-sonnet".into(),
+            max_workers: 1,
+            input_tokens: 45_120,
+            output_tokens: 1_210,
+            cached_tokens: 40_000,
+            took: Some(8),
+            free_gb: Some(10.42),
+            accent: "#fa2d48".into(),
+            ..Info::default()
+        },
     }
 }
 
@@ -88,7 +102,7 @@ fn shows_the_conversation() {
     let s = screen(&mut a, 70, 20);
     for part in [
         "sippy · riff · main",
-        "> fix it",
+        "❯ fix it",
         "● Read src/a.rs",
         "Now T1 does it.",
         "half an ans",
@@ -126,6 +140,46 @@ fn typing_never_answers_a_question_by_accident() {
     a.apply(Reply::ApprovalGone { id: "q2".into() });
     keys(&mut a, "\n");
     assert!(a.out.is_empty() && a.asking() == Some(Asking::Approval("q3".into())));
+}
+
+#[test]
+fn a_wide_screen_shows_the_facts() {
+    let mut a = app();
+    a.apply(Reply::Quota(Quota {
+        agent: "claude".into(),
+        window: "session".into(),
+        percent: Some(41.0),
+        resets_at: None,
+        blocked: false,
+    }));
+    a.apply(Reply::Task(task(1, TaskState::Merged)));
+    a.apply(Reply::Item(Item { kind: ItemKind::Tool, text: "Read /p/riff/src/a.rs".into() }));
+    let s = screen(&mut a, 140, 50);
+    for part in [
+        "● Read src/a.rs",
+        "e31a41c Bump",
+        "3 not committed",
+        "claude-sonnet",
+        "took 8s",
+        "45.1k in, 1.2k out",
+        "88% of what went in",
+        "10.4 GB free",
+        "41%",
+        "✓ T1 Title 1",
+        "ready when you are",
+        "Ask something",
+    ] {
+        assert!(s.contains(part), "{part}\n{s}");
+    }
+    // An older daemon sends none of this, a newer one an odd color.
+    a.apply(Reply::Info(Info { accent: "nonsense".into(), ..Info::default() }));
+    screen(&mut a, 140, 50);
+    let old = serde_json::to_value(hello()).unwrap();
+    let mut old = old.as_object().unwrap().clone();
+    old.remove("info");
+    let old: Welcome = serde_json::from_value(old.into()).unwrap();
+    a.apply(Reply::Welcome(Box::new(old)));
+    assert!(screen(&mut a, 140, 50).contains("riff · main"));
 }
 
 #[test]
@@ -224,6 +278,22 @@ fn random_use_never_breaks_it() {
                 a.apply(Reply::Page { title: "t".into(), body: "+a\n-b\n".repeat(30), diff: true })
             }
             7 if r.is_multiple_of(5) => a.apply(Reply::Cleared),
+            8 => a.apply(Reply::Info(Info {
+                branch: "日本/".repeat(r as usize % 30),
+                head: "é x".repeat(r as usize % 30),
+                input_tokens: u64::from(r) * 77_777,
+                output_tokens: u64::from(r),
+                cached_tokens: u64::from(seed),
+                since: r.is_multiple_of(2).then_some(5),
+                ..Info::default()
+            })),
+            9 => a.apply(Reply::Quota(Quota {
+                agent: "claude".into(),
+                window: "週".repeat(r as usize % 40),
+                percent: Some(f64::from(r % 300) - 50.0),
+                resets_at: Some(u64::MAX),
+                blocked: false,
+            })),
             _ => {
                 let ctrl =
                     if r.is_multiple_of(5) { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
@@ -240,7 +310,7 @@ fn random_use_never_breaks_it() {
             );
         }
         if step.is_multiple_of(4) {
-            screen(&mut a, (r % 90) as u16 + 1, (seed >> 20) as u16 % 40 + 1);
+            screen(&mut a, (r % 180) as u16 + 1, (seed >> 20) as u16 % 60 + 1);
         }
     }
     assert!(n > 100);

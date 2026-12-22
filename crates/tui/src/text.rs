@@ -87,12 +87,70 @@ fn inline(text: &str, base: Style) -> Vec<(String, Style)> {
     parts
 }
 
+/// The cells of one table row; `\|` is a normal character.
+fn cells(row: &str) -> Vec<String> {
+    let row = row.trim().replace("\\|", "\0");
+    let row = row.strip_prefix('|').unwrap_or(&row);
+    let row = row.strip_suffix('|').unwrap_or(row);
+    row.split('|').map(|c| c.trim().replace('\0', "|")).collect()
+}
+
+/// The line under the head of a table, like `|---|:--:|`.
+fn is_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with('|') && line.contains('-') && line.chars().all(|c| "|-: ".contains(c))
+}
+
+/// Columns below each other, or one row after the other when they do not fit.
+fn table(rows: &[Vec<String>], width: usize, out: &mut Vec<Line<'static>>) {
+    const GAP: usize = 2;
+    let rows: Vec<Vec<Vec<(String, Style)>>> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let bold = Style::new().add_modifier(Modifier::BOLD);
+            let style = if i == 0 { bold } else { Style::new() };
+            row.iter().map(|c| inline(c, style)).collect()
+        })
+        .collect();
+    let size = |cell: &[(String, Style)]| -> usize {
+        cell.iter().flat_map(|(t, _)| t.chars()).map(|c| c.width().unwrap_or(0)).sum()
+    };
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..columns)
+        .map(|c| rows.iter().filter_map(|row| row.get(c)).map(|cell| size(cell)).max().unwrap_or(0))
+        .collect();
+    let fits = widths.iter().sum::<usize>() + GAP * columns.saturating_sub(1) <= width;
+    for row in rows {
+        let last = row.len().saturating_sub(1);
+        let mut parts = Vec::new();
+        for (c, cell) in row.into_iter().enumerate() {
+            let pad = widths[c] - size(&cell) + GAP;
+            parts.extend(cell);
+            if c < last {
+                let space = if fits { " ".repeat(pad) } else { " · ".to_owned() };
+                parts.push((space, DIM));
+            }
+        }
+        wrap(&parts, width, 2, out);
+    }
+}
+
 /// The small part of Markdown that agents use in a chat.
 pub fn markdown(text: &str, width: usize, out: &mut Vec<Line<'static>>) {
     let mut code = false;
-    for l in text.lines() {
+    let mut lines = text.lines().peekable();
+    while let Some(l) = lines.next() {
         let l = l.replace('\t', "    ");
         let bare = l.trim_start();
+        if !code && bare.starts_with('|') && lines.next_if(|next| is_rule(next)).is_some() {
+            let mut rows = vec![cells(bare)];
+            while let Some(row) = lines.next_if(|next| next.trim_start().starts_with('|')) {
+                rows.push(cells(&row.replace('\t', "    ")));
+            }
+            table(&rows, width, out);
+            continue;
+        }
         if bare.starts_with("```") {
             code = !code;
         } else if code {
@@ -157,11 +215,28 @@ mod tests {
         assert_eq!(md("#hashtag ****", 40), ["#hashtag ****"]);
     }
 
+    #[test]
+    fn lines_up_tables() {
+        let t = "a\n| File | Tests |\n|---|:-:|\n| `src/app.rs` | **9** |\n| 日本 | x \\| y |\n| one |\nb";
+        assert_eq!(
+            md(t, 40),
+            ["a", "File        Tests", "src/app.rs  9", "日本        x | y", "one", "b"]
+        );
+        // Too narrow for columns: every row on its own.
+        assert_eq!(
+            md("| File | Tests |\n|--|--|\n| src/app.rs | 9 |", 13),
+            ["File · Tests", "src/app.rs ·", "  9"]
+        );
+        // Not a table.
+        assert_eq!(md("| a | b |\nx", 40), ["| a | b |", "x"]);
+        assert_eq!(md("```\n| a |\n|---|\n```", 40), ["  | a |", "  |---|"]);
+    }
+
     /// Nothing gets lost, whatever the text and the width.
     #[test]
     fn keeps_every_character() {
         let mut seed = 7u32;
-        let pool: Vec<char> = "ab `*#-\t日नि\u{94d}é👩\u{200d}💻 \n".chars().collect();
+        let pool: Vec<char> = "ab `*#-|\\\t日नि\u{94d}é👩\u{200d}💻 \n".chars().collect();
         for _ in 0..3000 {
             let mut next = |n: usize| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
@@ -176,7 +251,9 @@ mod tests {
             assert_eq!(got, want);
             assert!(out.iter().all(|l| l.width() <= width.max(4)), "{t:?} {width}");
             markdown(&t, width, &mut out);
+            markdown(&format!("|{t}|\n|-|\n|{t}"), width, &mut out);
             diff(&t, width, &mut out);
+            assert!(out.iter().all(|l| l.width() <= width.max(4)), "{t:?} {width}");
         }
     }
 }

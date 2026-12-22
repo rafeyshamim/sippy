@@ -188,6 +188,7 @@ pub struct Project {
     /// Clients waiting for a session to end so that they can open it themselves.
     waiting: Vec<(ClientId, Who)>,
     counter: u64,
+    info: Info,
 }
 
 fn now() -> u64 {
@@ -256,7 +257,13 @@ impl Project {
             quotas: Vec::new(),
             waiting: Vec::new(),
             counter: 0,
+            info: Info::default(),
         };
+        let c = &p.shared.config;
+        p.info.model = c.brain_model.clone();
+        p.info.worker_model = c.worker_model.clone();
+        p.info.max_workers = c.max_workers;
+        p.info.accent = c.accent.clone();
         p.load_config();
         for i in 0..p.workers.len() {
             let state = p.workers[i].record.task.state;
@@ -348,7 +355,7 @@ impl Project {
                     let w = Reply::Welcome(Box::new(self.welcome()));
                     self.broadcast(&w);
                 }
-                self.branch = self.repo.branch().await.unwrap_or_else(|| "no branch".into());
+                self.look().await;
                 self.clients.push((id, tx));
                 let welcome = Reply::Welcome(Box::new(self.welcome()));
                 self.reply(id, &welcome);
@@ -411,7 +418,22 @@ impl Project {
             busy: self.brain_busy,
             partial: self.partial.clone(),
             problem: self.config_error.clone(),
+            info: self.info.clone(),
         }
+    }
+
+    /// Reads what may have changed outside of sippy.
+    async fn look(&mut self) {
+        self.branch = self.repo.branch().await.unwrap_or_else(|| "no branch".into());
+        self.info.branch = clean(&self.branch);
+        self.info.head = one_line(&clean(&self.repo.last().await.unwrap_or_default()), 200);
+        self.info.dirty = self.repo.dirty().await.unwrap_or_default();
+        self.info.free_gb = available_gb();
+    }
+
+    fn tell_info(&mut self) {
+        let info = Reply::Info(self.info.clone());
+        self.broadcast(&info);
     }
 
     fn reply(&mut self, id: ClientId, r: &Reply) {
@@ -522,6 +544,10 @@ impl Project {
                 self.row.brain = None;
                 self.shared.store.save_project(&self.row)?;
                 self.brain = None;
+                self.info.took = None;
+                (self.info.input_tokens, self.info.output_tokens, self.info.cached_tokens) =
+                    (0, 0, 0);
+                self.tell_info();
                 self.broadcast(&Reply::Cleared);
             }
             Request::Answer { id, allow, always, reason } => {
@@ -649,6 +675,13 @@ impl Project {
         }
         if self.brain_busy != on {
             self.brain_busy = on;
+            let since = self.info.since.take();
+            if on {
+                self.info.since = Some(now());
+            } else {
+                self.info.took = since.map(|t| now().saturating_sub(t));
+            }
+            self.tell_info();
             self.broadcast(&Reply::Busy { on });
         }
     }
@@ -679,7 +712,7 @@ impl Project {
             return;
         }
         match event {
-            Event::Ready { session_id, .. } => {
+            Event::Ready { session_id, model, version } => {
                 if let Some(l) = self.live(who) {
                     l.resuming = false;
                 }
@@ -687,6 +720,11 @@ impl Project {
                     Who::Brain => {
                         self.row.brain = Some(session_id);
                         let _ = self.shared.store.save_project(&self.row);
+                        if let Some(m) = model {
+                            self.info.model = one_line(&m, 60);
+                        }
+                        self.info.agent = version.map(|v| one_line(&v, 30));
+                        self.tell_info();
                     }
                     Who::Task(t) => {
                         if let Ok(i) = self.index(t) {
@@ -770,10 +808,15 @@ impl Project {
                 Who::Brain => self.item(ItemKind::Info, w),
                 Who::Task(t) => self.log(t, &format!("! {w}")),
             },
-            Event::TurnDone { outcome, more, heard, .. } => {
+            Event::TurnDone { outcome, more, heard, usage } => {
+                self.info.input_tokens += usage.input_tokens;
+                self.info.output_tokens += usage.output_tokens;
+                self.info.cached_tokens += usage.cached_tokens;
                 // Something said at the very end of a turn may still be on its way.
                 let more = more || self.live(who).is_some_and(|l| l.sent != heard);
                 self.on_turn_done(who, outcome, more).await;
+                self.look().await;
+                self.tell_info();
             }
             Event::Exited { code, stderr } => self.on_exit(who, code, &stderr),
         }
@@ -1535,6 +1578,8 @@ impl Project {
             self.item(ItemKind::Info, &line);
             self.news.push(line.clone());
             self.clean_up(i).await;
+            self.look().await;
+            self.tell_info();
             return Ok(line);
         }
         // The branch moved on: bring that into the worktree and check the result there.

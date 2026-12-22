@@ -85,6 +85,11 @@ impl Repo {
         head.map_err(|_| anyhow::anyhow!("this repository has no commit yet; make a first one"))
     }
 
+    /// Short id and subject of the last commit.
+    pub async fn last(&self) -> Option<String> {
+        self.run(&["log", "-1", "--format=%h %s"]).await.ok()
+    }
+
     /// `None` when no branch is checked out.
     pub async fn branch(&self) -> Option<String> {
         self.run(&["symbolic-ref", "--short", "-q", "HEAD"]).await.ok().filter(|b| !b.is_empty())

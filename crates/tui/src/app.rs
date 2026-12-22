@@ -2,7 +2,10 @@
 
 use crate::{input::Input, text};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
-use ratatui::text::Line;
+use ratatui::{
+    style::{Color, Modifier, Style},
+    text::Line,
+};
 use sippy_core::proto::*;
 use std::path::PathBuf;
 
@@ -60,6 +63,7 @@ pub struct App {
     pub tasks: Vec<Task>,
     pub approvals: Vec<Approval>,
     pub quotas: Vec<Quota>,
+    pub info: Info,
     pub busy: bool,
     pub partial: String,
     pub input: Input,
@@ -95,6 +99,15 @@ impl App {
                 self.quotas = std::mem::take(&mut w.quotas);
                 self.partial = std::mem::take(&mut w.partial);
                 self.busy = w.busy;
+                self.info = std::mem::take(&mut w.info);
+                if self.info.branch.is_empty() {
+                    self.info.branch.clone_from(&w.branch);
+                }
+                let accent = &self.info.accent;
+                if !accent.is_empty() && accent.parse::<Color>().is_err() {
+                    self.notice =
+                        Some(format!("accent = {accent:?} in config.toml is not a color"));
+                }
                 self.hello = Some(w);
                 self.offline = false;
             }
@@ -143,6 +156,7 @@ impl App {
                 self.quotas.retain(|o| o.window != q.window || o.agent != q.agent);
                 self.quotas.push(q);
             }
+            Reply::Info(i) => self.info = i,
             Reply::Page { title, body, diff } => {
                 self.page = Some(Page { title, body, diff, scroll: 0, lines: None });
             }
@@ -158,6 +172,11 @@ impl App {
                 self.scroll = 0;
             }
         }
+    }
+
+    /// The color for highlights. The other colors come from the terminal's own theme.
+    pub fn accent(&self) -> Color {
+        self.info.accent.parse().unwrap_or(Color::Rgb(250, 45, 72))
     }
 
     pub fn trusted(&self) -> bool {
@@ -488,6 +507,8 @@ impl App {
             self.cache.clear();
             self.cached_width = width;
         }
+        let accent = self.accent();
+        let root = self.hello.as_ref().map(|h| format!("{}/", h.root.display()));
         for i in self.cache.len()..self.items.len() {
             let mut out = Vec::new();
             let item = &self.items[i];
@@ -496,14 +517,16 @@ impl App {
             if !tool_run {
                 out.push(Line::default());
             }
-            item_lines(item, width, &mut out);
+            // Files of the project without the long way to them.
+            let short = root.as_ref().filter(|_| item.kind == ItemKind::Tool);
+            let short = short.map(|r| Item { kind: item.kind, text: item.text.replace(r, "") });
+            item_lines(short.as_ref().unwrap_or(item), accent, width, &mut out);
             self.cache.push(out);
         }
     }
 }
 
-pub fn item_lines(item: &Item, width: usize, out: &mut Vec<Line<'static>>) {
-    use ratatui::style::{Color, Modifier, Style};
+pub fn item_lines(item: &Item, accent: Color, width: usize, out: &mut Vec<Line<'static>>) {
     let marked = |mark: &str, style: Style, body: Style, out: &mut Vec<Line<'static>>| {
         for (i, l) in item.text.lines().enumerate() {
             let mark = if i == 0 { mark.to_owned() } else { " ".repeat(mark.chars().count()) };
@@ -512,7 +535,7 @@ pub fn item_lines(item: &Item, width: usize, out: &mut Vec<Line<'static>>) {
     };
     let bold = Style::new().add_modifier(Modifier::BOLD);
     match item.kind {
-        ItemKind::User => marked("> ", Style::new().fg(Color::Cyan), bold, out),
+        ItemKind::User => marked("❯ ", Style::new().fg(accent), bold, out),
         ItemKind::Assistant => text::markdown(&item.text, width, out),
         ItemKind::Tool => marked("● ", text::DIM, text::DIM, out),
         ItemKind::Info => marked("· ", Style::new().fg(Color::Yellow), Style::new(), out),
