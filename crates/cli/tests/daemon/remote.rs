@@ -278,6 +278,30 @@ fn logging_in_again() {
 }
 
 #[test]
+fn a_code_on_the_page_starts_sippy() {
+    let mut w = World::new("checks = []");
+    w.trusted();
+    let page = w.page();
+    let mut p = page.paired();
+    p.post("/api/logout", json!({}));
+    let mut d = w.daemon.take().unwrap();
+    assert!(Command::new("kill").arg(d.id().to_string()).status().unwrap().success());
+    d.wait().unwrap();
+    assert!(!w.socket().exists());
+
+    // Without a code nothing starts.
+    p.get("/");
+    p.get("/api/state");
+    assert_eq!(p.post("/api/login", json!({"code": "x"})).0, 403);
+    assert!(!w.socket().exists());
+    assert_eq!(p.post("/api/login", json!({"code": page.code(1)})).0, 200);
+    let mut l = p.live();
+    p.send(&l, Request::Say { text: "echo awake".into() });
+    l.until(|r| matches!(r, Reply::Item(i) if i.kind == ItemKind::Assistant && i.text == "awake"));
+    assert!(w.command().arg("stop").output().unwrap().status.success());
+}
+
+#[test]
 fn many_dead_pages_do_not_lock_a_phone_out() {
     let w = World::new("checks = []");
     w.trusted();

@@ -23,11 +23,12 @@ key, because a question can appear while you are typing something else.
 
 `sippy remote` on the laptop, then two scans with the iPhone:
 
-1. The first code goes into the Passwords app. From then on it shows a 6-digit code for sippy.
+1. The first code goes into the Passwords app. From then on it shows a 6-digit code for sippy, a new
+   one every 30 seconds.
 2. The second one opens the page in Safari. Enter the 6-digit code; the phone is now paired.
 
-Later, open the same address (bookmark it, or add it to the home screen) and enter a new code. A
-login lasts 12 hours. You can chat, answer questions, read diffs and logs, merge, stop and discard.
+Later, open the same address (bookmark it) and enter a new code; sippy starts if it was not running. A
+login lasts 12 hours. Use the browser you paired: an icon on the home screen may count as another one. You can chat, answer questions, read diffs and logs, merge, stop and discard.
 Trusting a project, "always allow" and opening Claude Code need the laptop.
 
 - Laptop and phone must be in the same network. From elsewhere you need a VPN such as Tailscale;

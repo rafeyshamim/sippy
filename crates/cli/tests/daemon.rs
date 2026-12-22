@@ -66,6 +66,23 @@ impl World {
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
 
+    /// The repository is whole. A git command of the killed daemon may still be at work, and
+    /// fsck then sees half of it; only what stays is damage.
+    fn healthy(&self) {
+        let end = Instant::now() + LIMIT;
+        loop {
+            let mut c = Command::new("git");
+            c.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
+            let o = c.args(["fsck", "--no-dangling"]).current_dir(self.repo()).output().unwrap();
+            if o.status.success() {
+                return;
+            }
+            assert!(Instant::now() < end, "{o:?}");
+            eprintln!("fsck: {o:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn put(&self, file: &str, text: &str) {
         fs::write(self.repo().join(file), text).unwrap();
     }
@@ -566,7 +583,7 @@ fn random_kills_lose_no_commit_and_no_task() {
         }
         std::thread::sleep(Duration::from_millis(round * 37 % 230));
         w.kill();
-        w.git(&["fsck", "--no-dangling"]);
+        w.healthy();
         assert!(w.git(&["status", "--porcelain"]).is_empty());
         w.start();
         let tasks = w.client().hello.tasks;
