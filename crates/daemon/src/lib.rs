@@ -1,6 +1,7 @@
 //! The daemon: owns every agent, task and worktree. It has no intelligence of its own.
 //! Clients connect through a private Unix socket and may come and go.
 
+pub mod alerts;
 mod check;
 mod config;
 mod git;
