@@ -144,6 +144,7 @@ function apply(r) {
 // One line: the branch, what is not committed, the model, the tokens, the fullest plan window.
 let info, quotas = [];
 function drawFacts() {
+  if (!info) return; // an older daemon does not send it
   const n = info.input_tokens + info.output_tokens;
   const plan = Math.max(...quotas.map((q) => q.blocked ? 100 : q.percent || 0));
   $("facts").textContent = [
