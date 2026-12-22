@@ -152,8 +152,8 @@ struct Worker {
     check_run: u64,
     /// Checks the worker asked for itself.
     own_check: Option<AbortHandle>,
-    /// Merge as soon as the checks are good again.
-    merge_after: bool,
+    /// Merge into this branch as soon as the checks are good again.
+    merge_after: Option<String>,
     /// Discard as soon as the process has ended.
     discard_after: bool,
     /// The worker's last report was a question.
@@ -163,7 +163,7 @@ struct Worker {
 
 enum Ask {
     Permission { who: Who, key: String, command: Option<String> },
-    Merge { task: u32, key: String },
+    Merge { task: u32, branch: String, key: String },
 }
 
 struct Question {
@@ -457,8 +457,13 @@ impl Project {
     }
 
     fn on_branch(&mut self, branch: Option<String>) {
-        self.branch = branch.unwrap_or_else(|| "no branch".into());
-        self.info.branch = clean(&self.branch);
+        let branch = branch.unwrap_or_else(|| "no branch".into());
+        if self.branch != branch {
+            self.info.branch = clean(&branch);
+            self.branch = branch;
+            // Whoever says yes to a merge must know where it goes.
+            self.tell_info();
+        }
     }
 
     /// Reads what may have changed outside of sippy. That takes seconds in a large repository,
@@ -612,7 +617,7 @@ impl Project {
             }
             Request::Merge { task } => {
                 self.still_trusted()?;
-                self.merge(task).await?;
+                self.merge(task, &self.branch.clone()).await?;
             }
             Request::Discard { task } => self.discard(task).await?,
             Request::Diff { task } => {
@@ -1070,9 +1075,9 @@ impl Project {
                     let _ = l.commands.send(Command::Answer { id: key, decision });
                 }
             }
-            Ask::Merge { task, key } => {
+            Ask::Merge { task, branch, key } => {
                 let result = if allow {
-                    match self.merge(task).await {
+                    match self.merge(task, &branch).await {
                         Ok(text) => json!(text),
                         Err(e) => json!({"error": format!("{e:#}")}),
                     }
@@ -1145,6 +1150,8 @@ impl Project {
             }
             "task_merge" => {
                 let task = task()?;
+                let branch = self.repo.branch().await;
+                self.on_branch(branch);
                 let t = &self.workers[self.index(task)?].record.task;
                 ensure!(t.state == TaskState::Ready, "T{task} is {}, not ready", t.state.name());
                 let checks = match t.checks {
@@ -1160,7 +1167,7 @@ impl Project {
                     "merge".into(),
                     &detail,
                     false,
-                    Ask::Merge { task, key: call.into() },
+                    Ask::Merge { task, branch: self.branch.clone(), key: call.into() },
                 );
                 return Ok(None);
             }
@@ -1436,7 +1443,7 @@ impl Project {
         self.log(task, &format!("{}: {text}", if user { "You" } else { "sippy" }));
         let w = &mut self.workers[i];
         w.record.retries = 0;
-        w.merge_after = false;
+        w.merge_after = None;
         w.question = false;
         if let Some(c) = w.check.take() {
             c.abort();
@@ -1470,7 +1477,7 @@ impl Project {
         if let Some(c) = w.check.take() {
             c.abort();
         }
-        w.merge_after = false;
+        w.merge_after = None;
         self.finish(i, TaskState::Paused, "stopped; r continues");
         Ok(())
     }
@@ -1559,7 +1566,7 @@ impl Project {
         match result {
             Checked::Good => self.done_well(i, Some(true), "checks passed").await,
             Checked::Unknown(why) => {
-                self.workers[i].merge_after = false;
+                self.workers[i].merge_after = None;
                 self.done_well(i, None, &format!("not checked: {why}")).await;
             }
             Checked::Bad(out) => {
@@ -1572,21 +1579,21 @@ impl Project {
     async fn done_well(&mut self, i: usize, checks: Option<bool>, note: &str) {
         self.workers[i].record.task.checks = checks;
         let merge = std::mem::take(&mut self.workers[i].merge_after);
-        if !merge {
+        let Some(branch) = merge else {
             self.finish(i, TaskState::Ready, note);
             return;
-        }
+        };
         self.set_state(i, TaskState::Ready, note);
         let task = self.workers[i].record.task.id;
         // Boxed: merging may check once more.
-        if let Err(e) = Box::pin(self.merge(task)).await {
+        if let Err(e) = Box::pin(self.merge(task, &branch)).await {
             self.item(ItemKind::Error, format!("T{task} was not merged: {e:#}"));
         }
     }
 
     fn on_bad(&mut self, i: usize, problem: &str) {
         let w = &mut self.workers[i];
-        w.merge_after = false;
+        w.merge_after = None;
         let task = w.record.task.id;
         if w.record.retries >= RETRIES {
             let note = format!(
@@ -1624,16 +1631,22 @@ impl Project {
 
     // ---- merging ----
 
-    async fn merge(&mut self, task: u32) -> Result<String> {
+    /// `into` is the branch that the user agreed to.
+    async fn merge(&mut self, task: u32, into: &str) -> Result<String> {
         let i = self.index(task)?;
         self.free(i)?;
         let r = &self.workers[i].record;
         ensure!(r.task.state == TaskState::Ready, "T{task} is {}, not ready", r.task.state.name());
-        let commit = r.commit.clone().context("nothing to merge")?;
-        self.branch =
-            self.repo.branch().await.context("no branch is checked out in your folder")?;
+        let (commit, base) = (r.commit.clone().context("nothing to merge")?, r.base.clone());
+        let branch = self.repo.branch().await.context("no branch is checked out in your folder")?;
+        self.on_branch(Some(branch));
+        ensure!(
+            self.branch == into,
+            "your folder is on {} now, not on {into}. Merge T{task} again if you want it there",
+            self.branch
+        );
         let head = self.repo.head().await?;
-        if head == r.base {
+        if head == base {
             self.repo.fast_forward(&commit).await?;
             self.set_state(i, TaskState::Merged, &format!("merged into {}", self.branch));
             let line =
@@ -1663,7 +1676,7 @@ impl Project {
                 "T{task} conflicts with the user's branch in {files}. The user was told."
             ));
         }
-        self.workers[i].merge_after = true;
+        self.workers[i].merge_after = Some(into.to_owned());
         self.wrap_up(i).await;
         Ok(format!(
             "The branch had moved on, so T{task} is checked again and merged if that goes well."
@@ -1788,7 +1801,7 @@ impl Worker {
             check: None,
             check_run: 0,
             own_check: None,
-            merge_after: false,
+            merge_after: None,
             discard_after: false,
             question: false,
             held: None,

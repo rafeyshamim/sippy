@@ -156,7 +156,14 @@ impl App {
                 self.quotas.retain(|o| o.window != q.window || o.agent != q.agent);
                 self.quotas.push(q);
             }
-            Reply::Info(i) => self.info = i,
+            Reply::Info(i) => {
+                let merge = matches!(self.confirm, Some((_, Request::Merge { .. })));
+                if merge && self.info.branch != i.branch {
+                    self.confirm = None;
+                    self.notice = Some(format!("your folder is on {} now", i.branch));
+                }
+                self.info = i;
+            }
             Reply::Page { title, body, diff } => {
                 self.page = Some(Page { title, body, diff, scroll: 0, lines: None });
             }
@@ -414,7 +421,7 @@ impl App {
             self.notice = Some(format!("there is no T{task}"));
             return;
         };
-        let branch = self.hello.as_ref().map_or("your branch", |h| &h.branch);
+        let branch = &self.info.branch;
         let checks = match t.checks {
             Some(true) => "checks passed",
             Some(false) => "CHECKS FAILED",

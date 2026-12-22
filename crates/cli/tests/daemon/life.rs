@@ -93,3 +93,30 @@ fn a_merge_brings_only_the_change_of_the_task() {
     assert_eq!(tree(&w), "a.txt\nb.txt\nc.txt\nsippy.toml");
     assert_eq!(w.git(&["log", "--format=%s"]), "Change a file\nbetter\nfirst");
 }
+
+#[test]
+fn a_yes_counts_only_for_the_branch_it_was_given_for() {
+    let w = World::new("");
+    let mut c = w.trusted();
+    c.create("write b.txt x");
+    c.task(1, TaskState::Ready);
+    w.git(&["checkout", "-q", "-b", "other"]);
+    c.send(Request::Merge { task: 1 });
+    let e = c.error();
+    assert!(e.contains("on other now, not on main"), "{e}");
+    assert_eq!(w.git(&["log", "--format=%s", "other"]), "first");
+    c.until(|r| matches!(r, Reply::Info(i) if i.branch == "other"));
+    // The orchestrator's question names the branch of now, and holds only for that.
+    c.say("call task_merge {\"task\":1}");
+    let a = c.approval();
+    assert!(a.detail.contains("into other?"), "{a:?}");
+    w.git(&["checkout", "-q", "main"]);
+    // Another window makes sippy look at the branch.
+    drop(w.client());
+    c.decide(&a, true, false, "");
+    let text = c.answer();
+    assert!(text.contains("on main now, not on other"), "{text}");
+    c.send(Request::Merge { task: 1 });
+    c.task(1, TaskState::Merged);
+    assert_eq!(w.git(&["log", "--format=%s", "main"]), "Change a file\nfirst");
+}

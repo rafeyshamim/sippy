@@ -364,3 +364,18 @@ fn random_use_never_breaks_it() {
     }
     assert!(n > 100);
 }
+
+#[test]
+fn a_merge_names_the_branch_of_now() {
+    let mut a = app();
+    a.apply(Reply::Task(task(1, TaskState::Ready)));
+    let on = |branch: &str| Reply::Info(Info { branch: branch.into(), ..Info::default() });
+    a.apply(on("other"));
+    keys(&mut a, "/merge 1\n");
+    assert!(screen(&mut a, 80, 24).contains("Merge T1 into other?"));
+    a.apply(on("other"));
+    assert!(a.confirm.is_some());
+    // A yes must not count for a branch that the question did not name.
+    a.apply(on("third"));
+    assert!(a.confirm.is_none() && screen(&mut a, 80, 24).contains("on third now"));
+}
