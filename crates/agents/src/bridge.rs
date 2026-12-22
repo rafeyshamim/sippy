@@ -5,7 +5,10 @@
 //! socket. Each session has its own random token, so one session cannot speak for
 //! another. One connection carries one question; closing it takes the question back.
 
-use crate::lines::{Line, next_line};
+use crate::{
+    lines::{Line, next_line},
+    session::Role,
+};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +31,7 @@ const MAX_LINE: usize = 16 * 1024 * 1024;
 
 pub const SOCKET_ENV: &str = "SIPPY_SOCKET";
 pub const TOKEN_ENV: &str = "SIPPY_TOKEN";
+pub const ROLE_ENV: &str = "SIPPY_ROLE";
 
 #[derive(Debug)]
 pub enum BridgeMsg {
@@ -102,13 +106,13 @@ impl Drop for Bridge {
 impl Registration {
     /// Writes the MCP config for Claude. It is a file, not an argument, because other
     /// users can read a program's arguments and the config holds the token.
-    pub fn mcp_config(&self, sippy: &Path) -> Result<&Path> {
+    pub fn mcp_config(&self, sippy: &Path, role: Role) -> Result<&Path> {
         use std::{io::Write, os::unix::fs::OpenOptionsExt};
         let config = json!({"mcpServers": {"sippy": {
             "type": "stdio",
             "command": sippy,
             "args": ["mcp"],
-            "env": {SOCKET_ENV: self.dir.join("bridge.sock"), TOKEN_ENV: self.token},
+            "env": {SOCKET_ENV: self.dir.join("bridge.sock"), TOKEN_ENV: self.token, ROLE_ENV: role.name()},
         }}});
         let mut f =
             fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&self.config)?;
@@ -130,6 +134,9 @@ async fn serve(stream: UnixStream, id: String, sessions: Sessions) {
     let first = tokio::time::timeout(Duration::from_secs(10), next_line(&mut r, MAX_LINE)).await;
     let Ok(Ok(Some(Line::Text(line)))) = first else { return };
     let Ok(mut msg) = serde_json::from_slice::<Value>(&line) else { return };
+    if !msg["args"].is_object() {
+        return;
+    }
     let session = msg["token"].as_str().and_then(|t| sessions.borrow().get(t).cloned());
     let Some(session) = session else { return };
     let (reply, mut answer) = oneshot::channel();
@@ -150,7 +157,8 @@ async fn serve(stream: UnixStream, id: String, sessions: Sessions) {
 }
 
 /// Asks one question and waits for the answer, however long it takes.
-pub async fn ask(socket: &Path, token: &str, args: Value) -> Result<Value> {
+pub async fn ask(socket: &Path, token: &str, tool: &str, args: Value) -> Result<Value> {
+    let args = json!({"tool": tool, "args": args});
     let mut stream = UnixStream::connect(socket).await.context("sippy is not running")?;
     stream.write_all(format!("{}\n", json!({"token": token, "args": args})).as_bytes()).await?;
     match next_line(&mut BufReader::new(stream), MAX_LINE).await? {

@@ -95,7 +95,7 @@ impl Codex {
     fn next_turn(&mut self, out: &mut Out) {
         if let Some(outcome) = &self.broken {
             for _ in self.queue.drain(..) {
-                done(out, outcome.clone(), Usage::default());
+                done(out, outcome.clone(), Usage::default(), false);
             }
             return;
         }
@@ -124,7 +124,8 @@ impl Codex {
         for (id, _) in self.approvals.drain() {
             emit(out, Event::ApprovalGone { id });
         }
-        done(out, outcome, std::mem::take(&mut self.usage));
+        let more = !self.queue.is_empty();
+        done(out, outcome, std::mem::take(&mut self.usage), more);
         self.next_turn(out);
     }
 
@@ -458,14 +459,14 @@ impl Driver for Codex {
             Command::Steer(prompt) => self.steer(prompt, out),
             Command::Interrupt => self.interrupt(out),
             Command::Answer { id, decision } => self.answer(&id, &decision, out),
-            Command::Stop => {}
+            Command::ToolResult { .. } | Command::Stop => {}
         }
     }
 
     fn on_exit(&mut self, out: &mut Out) {
         let open = usize::from(self.turn != Turn::Idle) + self.queue.len();
         for _ in 0..open {
-            done(out, died(self.interrupt_soon), Usage::default());
+            done(out, died(self.interrupt_soon), Usage::default(), false);
         }
         self.queue.clear();
         self.turn = Turn::Idle;

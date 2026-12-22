@@ -34,9 +34,13 @@ pub async fn doctor() -> Result<ExitCode> {
     }
     line(codex.is_ok(), "codex", &codex.unwrap_or_else(|e| format!("{e} (optional)")));
     line(agy.is_ok(), "agy", &agy.unwrap_or_else(|e| format!("{e} (optional)")));
-    let sandbox = std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("bwrap").is_file()));
-    line(sandbox, "bwrap", if sandbox { "found" } else { "not found; Claude's sandbox needs it" });
+    for (name, why) in [
+        ("bwrap", "sippy runs a project's checks in it"),
+        ("socat", "without it Claude's sandbox is off and sippy asks before every command"),
+    ] {
+        let found = sippy_daemon::found(name);
+        line(found, name, if found { "found" } else { why });
+    }
     if let Some(gb) = available_gb() {
         let text = format!(
             "{gb:.1} GB free{}",

@@ -403,19 +403,27 @@ fn a_wrong_token_is_refused_and_files_are_private() {
         let run = dir.0.join("run");
         let bridge = Bridge::open(run.clone()).unwrap();
         let mut reg = bridge.register();
-        let config = reg.mcp_config(&sippy()).unwrap().to_owned();
+        let config = reg.mcp_config(&sippy(), Role::Plain).unwrap().to_owned();
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(
             (mode(&run), mode(&run.join("bridge.sock")), mode(&config)),
             (0o700, 0o600, 0o600)
         );
         let socket = run.join("bridge.sock");
-        assert!(sippy_agents::bridge::ask(&socket, "wrong", Default::default()).await.is_err());
+        assert!(
+            sippy_agents::bridge::ask(&socket, "wrong", "approve", serde_json::json!({}))
+                .await
+                .is_err()
+        );
         assert!(reg.rx.try_recv().is_err());
         let token = reg.token.clone();
         drop(reg);
         assert!(!config.exists());
-        assert!(sippy_agents::bridge::ask(&socket, &token, Default::default()).await.is_err());
+        assert!(
+            sippy_agents::bridge::ask(&socket, &token, "approve", serde_json::json!({}))
+                .await
+                .is_err()
+        );
         drop(bridge);
         assert!(!run.exists());
     });

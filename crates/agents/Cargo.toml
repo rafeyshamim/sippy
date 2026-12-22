@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-nix = { version = "0.32", default-features = false, features = ["signal", "user"] }
+nix.workspace = true
 serde_json.workspace = true
 sippy-core.workspace = true
 tokio.workspace = true

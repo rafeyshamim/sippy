@@ -152,6 +152,11 @@ pub async fn run(o: Options) -> Result<ExitCode> {
                             eprintln!("\n  (the question was withdrawn)");
                         }
                     }
+                    // This session was not given any of sippy's tools.
+                    Event::ToolCall { id, .. } => {
+                        let result = serde_json::json!({"error": "not available here"});
+                        let _ = s.commands.send(Command::ToolResult { id, result });
+                    }
                     Event::Quota { window, used_percent, blocked, .. } => {
                         if blocked {
                             eprintln!("! {} limit reached ({window})", o.agent);
@@ -160,7 +165,7 @@ pub async fn run(o: Options) -> Result<ExitCode> {
                         }
                     }
                     Event::Warning(w) => eprintln!("! {}", clean(&w)),
-                    Event::TurnDone { outcome, usage } => {
+                    Event::TurnDone { outcome, usage, .. } => {
                         open_turns = usize::saturating_sub(open_turns, 1);
                         interrupted = false;
                         opened = true;

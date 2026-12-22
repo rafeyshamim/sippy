@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/agents", "crates/cli"]
+members = ["crates/core", "crates/agents", "crates/daemon", "crates/tui", "crates/cli"]
 resolver = "3"
 
 [workspace.package]
@@ -10,9 +10,13 @@ license = "MIT"
 
 [workspace.dependencies]
 anyhow = "1.0.105"
+nix = { version = "0.32", default-features = false, features = ["signal", "user", "process", "fs"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sippy-agents = { path = "crates/agents" }
 sippy-core = { path = "crates/core" }
+sippy-daemon = { path = "crates/daemon" }
+sippy-tui = { path = "crates/tui" }
 # No "rt-multi-thread": one thread is enough for a program that waits on pipes.
 tokio = { version = "1.55", default-features = false, features = ["rt", "process", "io-util", "io-std", "net", "sync", "time", "macros", "signal"] }
 

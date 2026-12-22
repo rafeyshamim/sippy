@@ -1,3 +1,4 @@
+mod client;
 mod doctor;
 mod mcp;
 mod run;
@@ -9,7 +10,11 @@ use std::{path::PathBuf, process::ExitCode};
 
 const HELP: &str = "\
 sippy: a local orchestration agent (early development)
+The interface and `run` use your Claude plan; the other commands do not.
 
+  sippy                     open the terminal interface in this repository
+  sippy status              show this repository's tasks
+  sippy stop                end the daemon and all agents; tasks can go on later
   sippy doctor              check the agents on this computer; uses no quota
   sippy run [OPTIONS] TEXT  talk to one agent; USES THAT AGENT'S QUOTA
 
@@ -36,7 +41,8 @@ fn main() -> ExitCode {
 fn start() -> Result<ExitCode> {
     let mut args = lexopt::Parser::from_env();
     let command = match args.next()? {
-        None | Some(Short('h') | Long("help")) => {
+        None => return block_on(client::open()),
+        Some(Short('h') | Long("help")) => {
             print!("{HELP}");
             return Ok(ExitCode::SUCCESS);
         }
@@ -47,13 +53,20 @@ fn start() -> Result<ExitCode> {
         Some(Value(v)) => v.string()?,
         Some(other) => return Err(other.unexpected().into()),
     };
+    if command != "run"
+        && let Some(a) = args.next()?
+    {
+        return Err(a.unexpected().into());
+    }
     match command.as_str() {
-        "doctor" => {
-            if let Some(a) = args.next()? {
-                return Err(a.unexpected().into());
-            }
-            block_on(doctor::doctor())
-        }
+        "doctor" => block_on(doctor::doctor()),
+        "status" => block_on(client::status()),
+        "stop" => block_on(client::stop()),
+        "daemon" => block_on(async {
+            sippy_daemon::serve(sippy_daemon::Paths::from_env()?, program(AgentKind::Claude))
+                .await?;
+            Ok(ExitCode::SUCCESS)
+        }),
         "run" => {
             let mut o = run::Options::default();
             while let Some(a) = args.next()? {

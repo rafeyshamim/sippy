@@ -15,5 +15,6 @@ mod random_tests;
 mod session;
 
 pub use driver::Driver;
-pub use session::{Session, Spec, driver_for, spawn};
+pub use lines::{Line, next_line};
+pub use session::{Role, Session, Spec, driver_for, spawn};
 pub use sippy_core::*;

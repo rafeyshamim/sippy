@@ -46,6 +46,15 @@ pub struct Spec {
     pub model: Option<String>,
     /// Continue this session instead of starting a new one.
     pub resume: Option<String>,
+    /// Added to the agent's own system prompt. Claude only.
+    pub instructions: Option<String>,
+    /// Which of sippy's tools the session gets. Claude only.
+    pub role: Role,
+    /// Run shell commands in Claude's sandbox, where they need no permission.
+    pub sandbox: bool,
+    /// Folders outside `cwd` that sandboxed commands may write to.
+    pub writable: Vec<PathBuf>,
+    pub env: Vec<(String, String)>,
     /// Only check that the agent answers. No session, no prompt, no usage.
     pub probe: bool,
     /// Our own program, started by Claude as `sippy mcp`.
@@ -63,9 +72,35 @@ impl Spec {
             access: Access::default(),
             model: None,
             resume: None,
+            instructions: None,
+            role: Role::Plain,
+            sandbox: false,
+            writable: Vec::new(),
+            env: Vec::new(),
             probe: false,
             sippy,
             grace: Duration::from_secs(3),
+        }
+    }
+}
+
+/// Decides which tools `sippy mcp` offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Permission questions only.
+    Plain,
+    /// The session the user talks to: hands out tasks.
+    Brain,
+    /// Works on one task.
+    Worker,
+}
+
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Brain => "brain",
+            Self::Worker => "worker",
         }
     }
 }
@@ -116,10 +151,24 @@ fn command_for(spec: &Spec, bridge: Option<&Registration>) -> Result<tokio::proc
             if let Some(m) = &spec.model {
                 c.args(["--model", m]);
             }
+            if let Some(text) = &spec.instructions {
+                c.args(["--append-system-prompt", text]);
+            }
+            if spec.sandbox {
+                let sandbox = json!({
+                    "enabled": true,
+                    "autoAllowBashIfSandboxed": true,
+                    "filesystem": {"allowWrite": spec.writable},
+                });
+                c.args(["--settings", &json!({"sandbox": sandbox}).to_string()]);
+            }
             match bridge {
                 Some(b) => {
-                    c.arg("--mcp-config").arg(b.mcp_config(&spec.sippy)?);
+                    c.arg("--mcp-config").arg(b.mcp_config(&spec.sippy, spec.role)?);
+                    // Only our own server: the user's others would cost start time and tokens.
+                    c.arg("--strict-mcp-config");
                     c.args(["--permission-prompt-tool", "mcp__sippy__approve"]);
+                    c.args(["--allowedTools", "mcp__sippy__*"]);
                     // By default Claude gives up on a silent tool after 30 minutes, but a
                     // person may take longer to answer.
                     c.env("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "0");
@@ -142,6 +191,7 @@ pub fn spawn(spec: &Spec, bridge: Option<&Bridge>) -> Result<Session> {
     let bridge = bridge.filter(|_| spec.kind == AgentKind::Claude).map(Bridge::register);
     let mut child = command_for(spec, bridge.as_ref())?
         .current_dir(&spec.cwd)
+        .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -179,6 +229,7 @@ pub fn spawn(spec: &Spec, bridge: Option<&Bridge>) -> Result<Session> {
         questions: HashMap::new(),
         grace: spec.grace,
         stopping: 0,
+        heard: 0,
         deadline: Instant::now(),
     };
     tokio::task::spawn_local(run.run(
@@ -248,6 +299,8 @@ struct Run {
     /// 0 no, 1 stdin closed, 2 SIGTERM sent, 3 SIGKILL sent.
     stopping: u8,
     deadline: Instant,
+    /// Prompts passed to the driver.
+    heard: u64,
 }
 
 impl Run {
@@ -286,7 +339,10 @@ impl Run {
         }
     }
 
-    fn emit(&mut self, e: Event) {
+    fn emit(&mut self, mut e: Event) {
+        if let Event::TurnDone { heard, .. } = &mut e {
+            *heard = self.heard;
+        }
         // A slow reader gets the text in larger pieces instead of a longer queue.
         if let (Event::Delta(new), Some(Event::Delta(last))) = (&e, self.waiting.back_mut()) {
             last.push_str(new);
@@ -326,6 +382,15 @@ impl Run {
             });
             return;
         }
+        if let Command::ToolResult { id, result } = cmd {
+            if let Some(reply) = self.questions.remove(&id) {
+                let _ = reply.send(result);
+            }
+            return;
+        }
+        if let Command::Send(_) | Command::Steer(_) = cmd {
+            self.heard += 1;
+        }
         let mut out = Out::new();
         self.driver.on_command(cmd, &mut out);
         self.apply(out);
@@ -333,16 +398,18 @@ impl Run {
 
     fn on_bridge(&mut self, msg: BridgeMsg) {
         match msg {
-            BridgeMsg::Ask { id, args, reply } => {
+            BridgeMsg::Ask { id, mut args, reply } => {
+                let name = args["tool"].as_str().unwrap_or_default().to_owned();
+                let args = args["args"].take();
+                self.questions.insert(id.clone(), reply);
+                if name != "approve" {
+                    self.emit(Event::ToolCall { id, name, args });
+                    return;
+                }
                 let detail = args["input"].clone();
                 let tool = one_line(args["tool_name"].as_str().unwrap_or("tool"), 80);
-                self.questions.insert(id.clone(), reply);
-                self.emit(Event::Approval(ApprovalRequest {
-                    id,
-                    tool,
-                    summary: summarize(&detail),
-                    detail,
-                }));
+                let summary = summarize(&detail);
+                self.emit(Event::Approval(ApprovalRequest { id, tool, summary, detail }));
             }
             BridgeMsg::Gone { id } => {
                 if self.questions.remove(&id).is_some() {
@@ -435,7 +502,8 @@ impl Run {
         // Prompts that came too late still get their end.
         commands.close();
         while let Ok(cmd) = commands.try_recv() {
-            if let Command::Send(_) = cmd {
+            if let Command::Send(_) | Command::Steer(_) = cmd {
+                self.heard += 1;
                 self.driver.on_command(cmd, &mut out);
             }
         }

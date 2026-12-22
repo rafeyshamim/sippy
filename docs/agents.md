@@ -58,3 +58,6 @@ Session ─▶ runner (process, pipes, signals) ─▶ driver (messages ⇄ even
 4. Claude: does `/usage` as a prompt really cost nothing?
 5. Antigravity: a permission question, cancelling, resuming, token counts.
 6. Codex: a first turn, after `codex login`.
+7. The whole interface with the real Claude Code: does the orchestrator call `task_create` well, does
+   the worker use `check` and `report`, does `--resume` find a session of an ended process.
+8. Claude's sandbox switched on through `--settings` (needs `socat`).

@@ -74,7 +74,7 @@ impl Acp {
     fn next_turn(&mut self, out: &mut Out) {
         if let Some(outcome) = &self.broken {
             for _ in self.queue.drain(..) {
-                done(out, outcome.clone(), Usage::default());
+                done(out, outcome.clone(), Usage::default(), false);
             }
             return;
         }
@@ -98,7 +98,8 @@ impl Acp {
         for (id, _) in self.approvals.drain() {
             emit(out, Event::ApprovalGone { id });
         }
-        done(out, outcome, usage);
+        let more = !self.queue.is_empty();
+        done(out, outcome, usage, more);
         self.next_turn(out);
     }
 
@@ -375,14 +376,14 @@ impl Driver for Acp {
                 }
             }
             Command::Answer { id, decision } => self.answer(&id, &decision, out),
-            Command::Interrupt | Command::Stop => {}
+            Command::Interrupt | Command::ToolResult { .. } | Command::Stop => {}
         }
     }
 
     fn on_exit(&mut self, out: &mut Out) {
         self.flush(out);
         for _ in 0..usize::from(self.busy) + self.queue.len() {
-            done(out, died(self.interrupting), Usage::default());
+            done(out, died(self.interrupting), Usage::default(), false);
         }
         self.busy = false;
         self.queue.clear();

@@ -12,6 +12,8 @@ lexopt = "0.3.2"
 serde_json.workspace = true
 sippy-agents.workspace = true
 sippy-core.workspace = true
+sippy-daemon.workspace = true
+sippy-tui.workspace = true
 tokio.workspace = true
 
 [lints]

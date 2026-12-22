@@ -46,8 +46,10 @@ fn say(v: &Value) {
 }
 
 /// Everything a test wants to set or see is a file in the working folder.
+/// The daemon's tests keep it elsewhere, because there the working folder is what is tested.
 fn state(session: &str) -> PathBuf {
-    PathBuf::from(format!("{session}.state"))
+    let dir = std::env::var_os("FAKE_STATE").map(PathBuf::from).unwrap_or_default();
+    dir.join(format!("{session}.state"))
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -165,6 +167,9 @@ impl Fake {
     }
 
     async fn run_turn(&mut self, prompt: &str, id: &Value) {
+        if std::env::var_os("FAKE_STATE").is_some() && !state(&self.session).exists() {
+            std::fs::write(state(&self.session), "").unwrap();
+        }
         let end = self.turn(prompt).await;
         match self.kind {
             Kind::Claude => {
@@ -207,8 +212,52 @@ impl Fake {
     }
 
     async fn turn(&mut self, prompt: &str) -> End {
+        // What sippy adds to a prompt is no command.
+        let (prompt, added) = prompt.split_once("\n\n[sippy]").unwrap_or((prompt, ""));
         let (word, rest) = prompt.split_once(' ').unwrap_or((prompt, ""));
         match word {
+            "script" => {
+                for part in rest.split(" ; ") {
+                    if let End::Cancelled = Box::pin(self.turn(part)).await {
+                        return End::Cancelled;
+                    }
+                }
+            }
+            "lots" => {
+                for _ in 0..rest.parse().unwrap() {
+                    self.tool("ls");
+                }
+            }
+            "added" => self.text(added),
+            "args" => self.text(&self.args.join(" ")),
+            "write" => {
+                let (file, text) = rest.split_once(' ').unwrap();
+                if let Some(dir) = PathBuf::from(file).parent() {
+                    std::fs::create_dir_all(dir).unwrap();
+                }
+                std::fs::write(file, format!("{text}\n")).unwrap();
+            }
+            "sh" => {
+                let out = std::process::Command::new("sh").args(["-c", rest]).output().unwrap();
+                self.text(&String::from_utf8_lossy(&out.stdout));
+            }
+            "call" => {
+                let (name, args) = rest.split_once(' ').unwrap_or((rest, "{}"));
+                let args = serde_json::from_str(args).unwrap();
+                let name = format!("mcp__sippy__{name}");
+                let call = call_mcp(self.arg("--mcp-config"), &name, args);
+                let answer = tokio::select! {
+                    _ = self.int.recv() => return End::Cancelled,
+                    a = call => a,
+                };
+                self.text(&answer);
+            }
+            // What to do when sippy asks for a correction.
+            "onfix" => std::fs::write(state(&self.session), rest).unwrap(),
+            "The" | "These" => {
+                let todo = std::fs::read_to_string(state(&self.session)).unwrap_or_default();
+                return Box::pin(self.turn(&format!("script {todo}"))).await;
+            }
             "echo" => self.text(rest),
             "tool" => {
                 self.tool("ls -la");
@@ -409,9 +458,22 @@ impl Fake {
 
 /// What Claude Code does with `--permission-prompt-tool`: start the MCP server, call it.
 async fn ask_mcp(config: Option<String>, tool: Option<String>, cmd: &str) -> String {
-    let Some(config) = config else { return "denied: nobody to ask".into() };
-    let config: Value = serde_json::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
-    let tool = tool.unwrap();
+    if config.is_none() {
+        return "denied: nobody to ask".into();
+    }
+    let args = json!({"tool_name": "Bash", "input": {"command": cmd}, "tool_use_id": "x"});
+    let answer = call_mcp(config, &tool.unwrap(), args).await;
+    let d: Value = serde_json::from_str(&answer).unwrap();
+    if d["behavior"] == "allow" {
+        "allowed".into()
+    } else {
+        format!("denied: {}", d["message"].as_str().unwrap())
+    }
+}
+
+async fn call_mcp(config: Option<String>, tool: &str, args: Value) -> String {
+    let config = std::fs::read_to_string(config.unwrap()).unwrap();
+    let config: Value = serde_json::from_str(&config).unwrap();
     let (server, name) = tool.strip_prefix("mcp__").unwrap().split_once("__").unwrap();
     let s = &config["mcpServers"][server];
     let mut child = tokio::process::Command::new(s["command"].as_str().unwrap())
@@ -424,29 +486,22 @@ async fn ask_mcp(config: Option<String>, tool: Option<String>, cmd: &str) -> Str
         .unwrap();
     let mut w = child.stdin.take().unwrap();
     let mut r = BufReader::new(child.stdout.take().unwrap()).lines();
-    let args = json!({"tool_name": "Bash", "input": {"command": cmd}, "tool_use_id": "x"});
+    let mut answer = Value::Null;
     for (m, p) in [
         ("initialize", json!({"protocolVersion": "2025-11-25"})),
         ("tools/list", json!({})),
         ("tools/call", json!({"name": name, "arguments": args})),
     ] {
-        w.write_all(
-            format!("{}\n", json!({"jsonrpc":"2.0","id":m,"method":m,"params":p})).as_bytes(),
-        )
-        .await
-        .unwrap();
-        let a: Value = serde_json::from_str(&r.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(a["id"], m);
-        if m == "tools/call" {
-            let content = a["result"]["content"].as_array().unwrap();
-            assert!(content.len() == 1 && a["result"].get("structuredContent").is_none());
-            let d: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
-            return if d["behavior"] == "allow" {
-                "allowed".into()
-            } else {
-                format!("denied: {}", d["message"].as_str().unwrap())
-            };
-        }
+        let call = json!({"jsonrpc": "2.0", "id": m, "method": m, "params": p});
+        w.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+        answer = serde_json::from_str(&r.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(answer["id"], m);
     }
-    unreachable!()
+    if let Some(e) = answer["error"]["message"].as_str() {
+        return format!("error: {e}");
+    }
+    let content = answer["result"]["content"].as_array().unwrap();
+    assert!(content.len() == 1 && answer["result"].get("structuredContent").is_none());
+    let text = content[0]["text"].as_str().unwrap();
+    if answer["result"]["isError"] == true { format!("error: {text}") } else { text.into() }
 }

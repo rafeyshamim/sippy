@@ -28,8 +28,8 @@ pub fn emit(out: &mut Out, e: Event) {
     out.push(Action::Emit(e));
 }
 
-pub fn done(out: &mut Out, outcome: Outcome, usage: Usage) {
-    emit(out, Event::TurnDone { outcome, usage });
+pub fn done(out: &mut Out, outcome: Outcome, usage: Usage, more: bool) {
+    emit(out, Event::TurnDone { outcome, usage, more, heard: 0 });
 }
 
 pub fn failed(kind: FailKind, message: impl Into<String>) -> Outcome {

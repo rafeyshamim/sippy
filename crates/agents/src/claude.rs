@@ -119,7 +119,8 @@ impl Claude {
             output_tokens: n("output_tokens"),
             cached_tokens: cached,
         };
-        done(out, outcome, usage);
+        let more = !self.open.is_empty() || !self.queue.is_empty();
+        done(out, outcome, usage, more);
         self.next_turn(out);
     }
 }
@@ -223,13 +224,16 @@ impl Driver for Claude {
                 self.interrupting = true;
                 out.push(Action::Signal);
             }
-            Command::Interrupt | Command::Answer { .. } | Command::Stop => {}
+            Command::Interrupt
+            | Command::Answer { .. }
+            | Command::ToolResult { .. }
+            | Command::Stop => {}
         }
     }
 
     fn on_exit(&mut self, out: &mut Out) {
         for _ in 0..usize::from(!self.open.is_empty()) + self.queue.len() {
-            done(out, died(self.interrupting), Usage::default());
+            done(out, died(self.interrupting), Usage::default(), false);
         }
         self.open.clear();
         self.queue.clear();

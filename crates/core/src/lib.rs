@@ -1,5 +1,7 @@
 //! Types shared by every part of sippy. Nothing here does I/O.
 
+pub mod policy;
+pub mod proto;
 mod text;
 
 use serde_json::Value;
@@ -64,6 +66,8 @@ pub enum Command {
     Interrupt,
     /// The answer to an [`Event::Approval`].
     Answer { id: String, decision: Decision },
+    /// The result of an [`Event::ToolCall`].
+    ToolResult { id: String, result: Value },
     /// End the session.
     Stop,
 }
@@ -137,6 +141,12 @@ pub enum Event {
     ApprovalGone {
         id: String,
     },
+    /// The agent called one of sippy's own tools. Answer with [`Command::ToolResult`].
+    ToolCall {
+        id: String,
+        name: String,
+        args: Value,
+    },
     Quota {
         window: String,
         used_percent: Option<f64>,
@@ -148,6 +158,12 @@ pub enum Event {
     TurnDone {
         outcome: Outcome,
         usage: Usage,
+        /// Other prompts are waiting, so the agent stays busy.
+        more: bool,
+        /// How many [`Command::Send`] and [`Command::Steer`] the agent's side had received
+        /// by then. If the owner sent more, those were still on their way and get their own
+        /// end later.
+        heard: u64,
     },
     Warning(String),
     /// Always the last event.
