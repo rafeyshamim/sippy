@@ -279,3 +279,34 @@ fn long_pages_can_be_closed_and_say_what_is_missing() {
     let close = b.js("(() => { const r = $('close').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()");
     assert_eq!(close, true, "Close is out of reach");
 }
+
+#[test]
+fn the_end_of_the_conversation_stays_in_sight() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    for i in 0..15 {
+        l.say(&format!("echo message {i}"));
+        l.idle();
+    }
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.size(375, 667);
+    b.pair(&page);
+    let last = "$('items').lastChild.getBoundingClientRect().bottom <= $('chat').getBoundingClientRect().bottom";
+    b.until(last);
+    l.create("script ask rm x ; ask y");
+    b.until("document.querySelector('.card')");
+    b.js("$('taskbox').open = true");
+    b.until(last);
+    l.say("echo news");
+    b.until(&format!("$('items').lastChild.textContent === 'news' && {last}"));
+    // The keyboard takes its part of the screen; the text field must not go with it.
+    b.size(375, 400);
+    b.until("(() => { const r = $('send').getBoundingClientRect(); return r.top > 0 && r.bottom <= innerHeight })()");
+    // Whoever reads further up is left alone.
+    b.js("$('chat').scrollTop = 0");
+    std::thread::sleep(Duration::from_millis(100));
+    l.say("echo more");
+    b.until("$('items').lastChild.textContent === 'more'");
+    assert_eq!(b.js("$('chat').scrollTop"), 0);
+}

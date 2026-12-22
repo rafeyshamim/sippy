@@ -120,20 +120,27 @@ function apply(r) {
   }
 }
 
-const atEnd = () => { const c = $("chat"); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
-const toEnd = () => { const c = $("chat"); c.scrollTop = c.scrollHeight; };
+// Whether the reader is at the end. Questions, tasks and the keyboard take room from the
+// conversation; only scrolling up by hand changes this.
+let follow = true, lastTop = 0;
+const toEnd = () => { const c = $("chat"); follow = true; c.scrollTop = c.scrollHeight; };
+$("chat").onscroll = () => {
+  const c = $("chat");
+  if (c.scrollHeight - c.scrollTop - c.clientHeight < 80) follow = true;
+  else if (c.scrollTop < lastTop) follow = false;
+  lastTop = c.scrollTop;
+};
+new ResizeObserver(() => { if (follow) toEnd(); }).observe($("chat"));
 
 function item(i) {
-  const end = atEnd();
   $("items").append(make("div", i.kind, i.text));
-  if (end) toEnd();
+  if (follow) toEnd();
 }
 
 function drawPartial(jump) {
-  const end = jump || atEnd();
   $("partial").textContent = partial || (busy ? "…" : "");
   $("stop").hidden = !busy;
-  if (end) toEnd();
+  if (jump || follow) toEnd();
 }
 
 const cards = new Map();
