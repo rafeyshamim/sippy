@@ -146,6 +146,11 @@ impl Drop for Browser {
     }
 }
 
+/// `document.hidden` as when the phone is put away or taken up again.
+const AWAY: &str = "(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); \
+    document.dispatchEvent(new Event('visibilitychange')) })()";
+const BACK: &str =
+    "(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })()";
 const SLOW: &str = "globalThis.quick ??= fetch; fetch = async (...a) => { \
     await new Promise((r) => setTimeout(r, 200)); return quick(...a) }";
 const USERS: &str = "[...document.querySelectorAll('#items > .user')].map((e) => e.textContent)";
@@ -222,4 +227,23 @@ fn a_message_goes_out_once_and_nothing_typed_is_lost() {
     b.say("echo two");
     b.until("$('note').textContent.includes('does not answer')");
     assert_eq!(b.js("$('text').value"), "echo two");
+}
+
+#[test]
+fn a_phone_that_wakes_up_before_its_network() {
+    let w = World::new("checks = []");
+    w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    b.js("$('text').value = 'half a thought'");
+    b.js(AWAY);
+    // iOS closes the connections of a page in the background.
+    b.js("globalThis.quick = fetch; fetch = () => Promise.reject(new Error()); source.close()");
+    b.js(BACK);
+    b.until("$('note').textContent.includes('does not answer')");
+    assert_eq!(b.js("$('chat').hidden"), false);
+    b.js("source = undefined; stream = ''; fetch = quick");
+    b.live();
+    assert_eq!(b.js("$('text').value"), "half a thought");
 }

@@ -24,9 +24,16 @@ async function call(path, body) {
   }
 }
 
+let again;
 async function start() {
   const { ok, v } = await call("/api/state");
-  if (!ok) { show(false); $("hint").textContent = v.error; return; }
+  clearTimeout(again);
+  if (!ok) {
+    // A phone that wakes up has no network yet. Whoever is inside stays there.
+    if ($("chat").hidden) { show(false); $("hint").textContent = v.error; } else note(v.error);
+    again = setTimeout(start, 3000);
+    return;
+  }
   if (!v.in) {
     show(false);
     $("hint").textContent = pairing ? `Pair this phone with ${v.host}.`
