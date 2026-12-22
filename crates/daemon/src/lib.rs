@@ -55,6 +55,7 @@ pub struct Shared {
     status: RefCell<HashMap<i64, (bool, usize)>>,
     /// Workers per project; the limit counts all of them.
     running: RefCell<HashMap<i64, usize>>,
+    alerts: Rc<alerts::Alerts>,
 }
 
 /// A loaded project: where its messages go, and its loop.
@@ -94,8 +95,10 @@ pub async fn serve(paths: Paths, claude: PathBuf, stay: bool) -> Result<()> {
     if socket.exists() {
         fs::remove_file(&socket)?;
     }
+    let config = config::user(&paths.config)?;
     let shared = Rc::new(Shared {
-        config: config::user(&paths.config)?,
+        alerts: alerts::Alerts::new(&paths.data, config.alert_after_minutes),
+        config,
         store,
         bridge: Bridge::open(bridge_dir)?,
         claude,
@@ -104,6 +107,8 @@ pub async fn serve(paths: Paths, claude: PathBuf, stay: bool) -> Result<()> {
         running: RefCell::default(),
         paths,
     });
+    let alerts = shared.alerts.clone();
+    tokio::task::spawn_local(async move { alerts.run().await });
     let listener = UnixListener::bind(&socket)?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
     let server = Rc::new(Server {
@@ -140,7 +145,8 @@ pub async fn serve(paths: Paths, claude: PathBuf, stay: bool) -> Result<()> {
             _ = int.recv() => break,
             _ = hup.recv() => {}
             _ = quiet.tick() => {
-                let busy = server.shared.status.borrow().values().any(|s| s.0);
+                let busy = server.shared.status.borrow().values().any(|s| s.0)
+                    || server.shared.alerts.waiting();
                 if server.clients.get() > 0 || busy {
                     since = Instant::now();
                 } else if !stay && since.elapsed() > LONELY {

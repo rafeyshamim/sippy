@@ -18,6 +18,8 @@ pub struct UserConfig {
     pub idle_minutes: u64,
     /// Highlights in the terminal: a color name (your theme's version of it) or `#rrggbb`.
     pub accent: String,
+    /// sippy writes when nobody reacted for this long. See `sippy alerts`.
+    pub alert_after_minutes: f64,
 }
 
 impl Default for UserConfig {
@@ -30,6 +32,7 @@ impl Default for UserConfig {
             check_minutes: 15,
             idle_minutes: 5,
             accent: "#fa2d48".into(),
+            alert_after_minutes: 2.0,
         }
     }
 }

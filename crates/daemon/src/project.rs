@@ -6,6 +6,7 @@
 
 use crate::{
     Shared,
+    alerts::Watch,
     check::{self, Checked},
     config::{self, ProjectConfig},
     git::Repo,
@@ -80,6 +81,8 @@ pub enum Msg {
         call: String,
         result: Checked,
     },
+    /// Something the user must know, from sippy itself.
+    Notice(String),
     Shutdown,
 }
 
@@ -189,6 +192,7 @@ pub struct Project {
     waiting: Vec<(ClientId, Who)>,
     counter: u64,
     info: Info,
+    alerts: Watch,
 }
 
 fn now() -> u64 {
@@ -235,6 +239,8 @@ impl Project {
             shared.store.save_task(row.id, &record)?;
             workers.push(Worker::new(record));
         }
+        let tasks = workers.iter().map(|w| &w.record.task);
+        let alerts = shared.alerts.watch(row.id, &root, &tx, tasks);
         let mut p = Self {
             shared,
             tx,
@@ -258,6 +264,7 @@ impl Project {
             waiting: Vec::new(),
             counter: 0,
             info: Info::default(),
+            alerts,
         };
         let c = &p.shared.config;
         p.info.model = c.brain_model.clone();
@@ -376,7 +383,10 @@ impl Project {
                 if let Err(e) = self.request(id, r).await {
                     self.reply(id, &Reply::Error { text: clean(&format!("{e:#}")) });
                 }
+                // Afterwards: whoever asked sees what comes of it.
+                self.alerts.seen();
             }
+            Msg::Notice(text) => self.item(ItemKind::Error, text),
             Msg::Session { who, run, event } => self.on_event(who, run, event).await,
             Msg::Checked { task, run, result } => self.on_checked(task, run, result).await,
             Msg::ToolChecked { task, run, call, result } => {
@@ -441,6 +451,7 @@ impl Project {
     }
 
     fn broadcast(&mut self, r: &Reply) {
+        self.alerts.saw(r);
         self.send(r, |_| true);
     }
 
@@ -641,8 +652,8 @@ impl Project {
                 spec.writable = vec![cache];
             }
         }
-        // The keys for phones. An agent has no business there.
-        spec.secret = vec![self.shared.paths.data.join("remote")];
+        // The keys for phones and for alerts. An agent has no business there.
+        spec.secret = ["remote", "alerts"].map(|d| self.shared.paths.data.join(d)).into();
         let resuming = spec.resume.is_some();
         let Session { commands, mut events, pid } = spawn(&spec, Some(&self.shared.bridge))?;
         self.shared.store.add_proc(pid)?;
@@ -831,6 +842,9 @@ impl Project {
         if let Some(l) = self.live(who).filter(|l| died && l.resuming && !l.stopping) {
             l.lost = true;
             return;
+        }
+        if let Outcome::Failed { kind: FailKind::Quota, .. } = outcome {
+            self.alerts.limit();
         }
         let Who::Task(t) = who else {
             match outcome {
@@ -1080,7 +1094,9 @@ impl Project {
                 "Sent.".into()
             }
             "task_stop" => {
-                self.task_stop(task()?)?;
+                let task = task()?;
+                self.task_stop(task)?;
+                self.alerts.known(task);
                 "Stopped. Its changes are kept.".into()
             }
             "task_merge" => {

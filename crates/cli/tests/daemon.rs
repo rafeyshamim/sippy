@@ -347,9 +347,12 @@ fn the_brain_cannot_write_and_gets_only_our_server() {
         assert!(args.contains(part), "{part}: {args}");
     }
     assert!(!args.contains("dangerously"));
-    // The keys for phones are closed to it, for reading files and for commands.
-    let keys = format!("{}/data/sippy/remote", w.dir.display());
-    let rules = [format!(r#""deny":["Read(/{keys}/**)"]"#), format!(r#""denyRead":["{keys}"]"#)];
+    // The keys for phones and for alerts are closed to it, for reading files and for commands.
+    let [a, b] = ["remote", "alerts"].map(|d| format!("{}/data/sippy/{d}", w.dir.display()));
+    let rules = [
+        format!(r#""deny":["Read(/{a}/**)","Read(/{b}/**)"]"#),
+        format!(r#""denyRead":["{a}","{b}"]"#),
+    ];
     assert!(args.contains(&rules[0]), "{args}");
     assert!(args.contains(&rules[1]) || !args.contains("sandbox"), "{args}");
 }
