@@ -377,3 +377,28 @@ fn everything_can_be_read_and_hit() {
     let names = b.js("[!!$('page').getAttribute('aria-labelledby'), !!document.querySelector('#top h1'), $('chat').tabIndex]");
     assert_eq!(names, json!([true, true, 0]));
 }
+
+#[test]
+fn a_line_with_the_useful_facts() {
+    let w = World::new("checks = []");
+    w.put("new.txt", "x");
+    let mut l = w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.size(375, 667);
+    b.pair(&page);
+    let facts = "$('facts').textContent";
+    b.until(&format!("/^main · [1-9]\\d* not committed · /.test({facts})"));
+    // It follows what happens, and keeps to one line whatever a branch is called.
+    l.say("echo hello");
+    b.until(&format!("/ \\d+k? tokens/.test({facts})"));
+    // The imitated agent has no plan.
+    b.js("for (const [window, percent] of [['week', 12], ['day', 80], ['day', 45.4]]) apply({t: 'quota', window, percent, blocked: false})");
+    b.until(&format!("{facts}.endsWith(' · plan 45%')"));
+    let name = "a-very-long-name-for-a-branch-".repeat(4);
+    w.git(&["checkout", "-qb", &name]);
+    l.say("echo again");
+    b.until(&format!("{facts}.startsWith('a-very')"));
+    assert_eq!(b.js("$('facts').getBoundingClientRect().height < 30"), true);
+    assert_eq!(b.js("document.documentElement.scrollWidth <= innerWidth"), true);
+}

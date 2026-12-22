@@ -23,6 +23,7 @@ button:disabled { opacity: .4; }
 #items > *, #partial { white-space: pre-wrap; margin: 0 0 .7rem; font-family: inherit; }
 .user { font-weight: 600; border-left: 3px solid var(--hot); padding-left: .6rem; }
 .tool, .info { color: var(--dim); font-size: .9rem; }
+#facts { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .error, #note { color: var(--bad); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.4 ui-monospace, monospace; margin: .4rem 0; }
 .card { border: 2px solid var(--hot); border-radius: .6rem; padding: .6rem; margin-bottom: .5rem; }

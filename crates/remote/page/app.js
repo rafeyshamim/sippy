@@ -111,6 +111,7 @@ function apply(r) {
       $("items").replaceChildren();
       r.items.forEach(item);
       tasks = r.tasks; questions = r.approvals; partial = r.partial; busy = r.busy;
+      info = r.info; quotas = r.quotas; drawFacts();
       if (!r.trusted) note("The project's settings changed. Open sippy on the laptop and agree first.");
       if (r.problem) note(r.problem);
       drawTasks(); drawQuestions(); drawPartial(true);
@@ -132,10 +133,26 @@ function apply(r) {
     case "approval_gone": questions = questions.filter((q) => q.id !== r.id); drawQuestions(); break;
     case "page": page(r); break;
     case "error": note(r.text); break;
+    case "info": info = r; drawFacts(); break;
+    case "quota": quotas = [...quotas.filter((q) => q.window !== r.window), r]; drawFacts(); break;
     case "cleared": $("items").replaceChildren(); partial = ""; drawPartial(); break;
   }
   const working = busy || tasks.some((t) => ["queued", "running", "checking"].includes(t.state));
   label($("project").selectedOptions[0], { waiting: questions.length, busy: working });
+}
+
+// One line: the branch, what is not committed, the model, the tokens, the fullest plan window.
+let info, quotas = [];
+function drawFacts() {
+  const n = info.input_tokens + info.output_tokens;
+  const plan = Math.max(...quotas.map((q) => q.blocked ? 100 : q.percent || 0));
+  $("facts").textContent = [
+    info.branch,
+    info.dirty ? `${info.dirty} not committed` : "all committed",
+    info.model,
+    n > 999 ? `${Math.round(n / 1000)}k tokens` : `${n} tokens`,
+    plan > 0 && `plan ${Math.round(plan)}%`,
+  ].filter(Boolean).join(" · ");
 }
 
 // Whether the reader is at the end. Questions, tasks and the keyboard take room from the
