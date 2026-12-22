@@ -1,3 +1,4 @@
+mod alerts;
 mod autostart;
 mod client;
 mod doctor;
@@ -18,6 +19,7 @@ The interface and `run` use your Claude plan; the other commands do not.
   sippy status              show this repository's tasks
   sippy remote              use sippy from a phone in the same network (on, off, reset)
   sippy autostart on|off    start sippy when you log in; asks first
+  sippy alerts              messages to you when something waits (telegram, email, test, off)
   sippy stop                end the daemon and all agents; tasks can go on later
   sippy doctor              check the agents on this computer; uses no quota
   sippy run [OPTIONS] TEXT  talk to one agent; USES THAT AGENT'S QUOTA
@@ -57,6 +59,9 @@ fn start() -> Result<ExitCode> {
         Some(Value(v)) => v.string()?,
         Some(other) => return Err(other.unexpected().into()),
     };
+    if command == "alerts" {
+        return block_on(alerts::run(args));
+    }
     let word = match &*command {
         "remote" | "autostart" => match args.next()? {
             Some(Value(v)) => Some(v.string()?),

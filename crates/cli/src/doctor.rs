@@ -37,6 +37,7 @@ pub async fn doctor() -> Result<ExitCode> {
     for (name, why) in [
         ("bwrap", "sippy runs a project's checks in it"),
         ("socat", "without it Claude's sandbox is off and sippy asks before every command"),
+        ("curl", "without it sippy cannot send alerts"),
     ] {
         let found = sippy_daemon::found(name);
         line(found, name, if found { "found" } else { why });
