@@ -57,7 +57,8 @@ function open() {
   stream = "";
   localStorage.setItem("project", $("project").value);
   source = new EventSource("/api/events?p=" + $("project").value);
-  source.addEventListener("stream", (e) => { stream = e.data; note(); });
+  forget();
+  source.addEventListener("stream", (e) => { forget(); stream = e.data; note(); });
   source.onmessage = (e) => apply(JSON.parse(e.data));
   source.onerror = () => {
     stream = "";
@@ -67,8 +68,14 @@ function open() {
   };
 }
 
-async function send(r) {
-  const a = await call("/api/send?s=" + stream, r);
+// Other projects and a restarted daemon use the same numbers for other questions and tasks.
+function forget() {
+  tasks = []; questions = [];
+  drawTasks(); drawQuestions();
+}
+
+async function send(r, to = stream) {
+  const a = await call("/api/send?s=" + to, r);
   if (a.status === 401) start();
   note(a.ok ? "" : a.v.error);
   return a.ok;
@@ -122,6 +129,8 @@ function drawQuestions() {
   for (const [id, card] of cards) {
     if (!questions.some((q) => q.id === id)) { card.remove(); cards.delete(id); }
   }
+  // An answer goes only to where its question came from.
+  const from = stream;
   for (const q of questions) {
     if (cards.has(q.id)) continue;
     const card = make("div", "card"), row = make("div", "row");
@@ -133,7 +142,7 @@ function drawQuestions() {
       setTimeout(() => { b.disabled = false; }, 1200);
       b.onclick = async () => {
         buttons.forEach((x) => { x.disabled = true; });
-        const ok = await send({ t: "answer", id: q.id, allow, always: false, reason: "" });
+        const ok = await send({ t: "answer", id: q.id, allow, always: false, reason: "" }, from);
         if (!ok) buttons.forEach((x) => { x.disabled = false; });
       };
       return b;

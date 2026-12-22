@@ -11,6 +11,9 @@ use tokio_rustls::rustls::{
     ClientConfig, ClientConnection, RootCertStore, StreamOwned, crypto::ring,
 };
 
+#[path = "page.rs"]
+mod browser;
+
 struct Phone {
     port: u16,
     tls: Arc<ClientConfig>,

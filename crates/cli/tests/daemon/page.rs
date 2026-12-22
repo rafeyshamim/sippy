@@ -1,0 +1,186 @@
+//! The page in a real browser of iPhone size. Needs Chrome, Chromium or Brave; the browser gets
+//! a profile of its own and is told what to do through a pipe.
+
+use super::*;
+use std::{
+    process::{ChildStdin, ChildStdout},
+    sync::{Mutex, MutexGuard},
+};
+
+struct Browser {
+    child: Child,
+    to: ChildStdin,
+    from: BufReader<ChildStdout>,
+    n: u64,
+    session: Option<String>,
+    /// One browser at a time is enough for a small computer.
+    _alone: MutexGuard<'static, ()>,
+}
+
+fn find() -> Option<PathBuf> {
+    let names = ["google-chrome", "chromium", "chromium-browser", "brave"];
+    let path = std::env::var_os("PATH")?;
+    let all = names.iter().flat_map(|n| std::env::split_paths(&path).map(move |d| d.join(n)));
+    all.into_iter().find(|p| p.is_file())
+}
+
+impl Browser {
+    /// `None` without a browser. That must not go unnoticed in CI.
+    fn new(w: &World) -> Option<Self> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let Some(program) = find() else {
+            assert!(std::env::var_os("CI").is_none(), "no browser");
+            eprintln!("skipped: no browser");
+            return None;
+        };
+        let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let home = w.dir.join("browser");
+        fs::create_dir_all(&home).unwrap();
+        // The browser reads orders from 3 and answers on 4.
+        let mut child = Command::new("sh")
+            .args(["-c", "exec \"$0\" \"$@\" 3<&0 4>&1 </dev/null >/dev/null 2>&1"])
+            .arg(program)
+            .args(["--headless=new", "--remote-debugging-pipe", "--ignore-certificate-errors"])
+            .args(["--no-first-run", "--password-store=basic", "--disable-gpu"])
+            .args(["--disable-background-networking", "--disable-component-update"])
+            .arg(format!("--user-data-dir={}", home.display()))
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (to, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+        let from = BufReader::new(from);
+        let mut b = Self { child, to, from, n: 0, session: None, _alone: alone };
+        let target = b.order("Target.createTarget", json!({"url": "about:blank"}));
+        let target = json!({"targetId": target["targetId"], "flatten": true});
+        let s = b.order("Target.attachToTarget", target);
+        b.session = Some(s["sessionId"].as_str().unwrap().into());
+        b.size(390, 844);
+        b.order("Emulation.setTouchEmulationEnabled", json!({"enabled": true}));
+        Some(b)
+    }
+
+    fn order(&mut self, method: &str, params: Value) -> Value {
+        self.n += 1;
+        let mut m = json!({"id": self.n, "method": method, "params": params});
+        if let Some(s) = &self.session {
+            m["sessionId"] = json!(s);
+        }
+        self.to.write_all(format!("{m}\0").as_bytes()).unwrap();
+        loop {
+            let mut answer = Vec::new();
+            self.from.read_until(0, &mut answer).unwrap();
+            assert_eq!(answer.pop(), Some(0), "the browser ended");
+            let mut v: Value = serde_json::from_slice(&answer).unwrap();
+            if v["id"] == self.n {
+                assert!(v["error"].is_null(), "{method}: {v}");
+                return v["result"].take();
+            }
+        }
+    }
+
+    fn size(&mut self, width: u32, height: u32) {
+        let screen =
+            json!({"width": width, "height": height, "deviceScaleFactor": 2, "mobile": true});
+        self.order("Emulation.setDeviceMetricsOverride", screen);
+    }
+
+    fn open(&mut self, url: &str) {
+        self.order("Page.navigate", json!({"url": url}));
+    }
+
+    /// The value of an expression on the page; waits if it is a promise.
+    #[track_caller]
+    fn js(&mut self, expression: &str) -> Value {
+        let ask = json!({"expression": expression, "awaitPromise": true, "returnByValue": true, "userGesture": true});
+        let mut v = self.order("Runtime.evaluate", ask);
+        assert!(v["exceptionDetails"].is_null(), "{expression}: {v}");
+        v["result"]["value"].take()
+    }
+
+    #[track_caller]
+    fn until(&mut self, expression: &str) {
+        let end = Instant::now() + LIMIT;
+        // While a page loads, its names are not there yet.
+        while self.js(&format!("(() => {{ try {{ return !!({expression}) }} catch {{}} }})()"))
+            != json!(true)
+        {
+            let seen = "document.body.innerText.slice(0, 600)";
+            assert!(Instant::now() < end, "{expression}\n{}", self.js(seen));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn pair(&mut self, page: &Page) {
+        let token = page.safe.new_pairing().unwrap();
+        self.open(&format!("https://localhost:{}/#{token}", page.port));
+        self.until("!$('login').hidden && pairing");
+        let code = page.code(0);
+        self.js(&format!("$('code').value = '{code}'; $('codeform').requestSubmit()"));
+        self.live();
+    }
+
+    /// Connected, and the first message was drawn.
+    fn live(&mut self) {
+        self.until("!$('chat').hidden && stream && source.readyState === 1");
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    fn say(&mut self, text: &str) {
+        self.js(&format!("$('text').value = {}; $('say').requestSubmit()", json!(text)));
+    }
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        let _ = self.to.write_all(b"{\"id\":0,\"method\":\"Browser.close\"}\0");
+        let end = Instant::now() + LIMIT;
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn a_tap_answers_the_question_on_the_screen() {
+    let mut w = World::new("checks = []");
+    let mut l = w.trusted();
+    let beta = w.dir.join("beta");
+    fs::create_dir(&beta).unwrap();
+    assert!(
+        Command::new("git").args(["init", "-q"]).current_dir(&beta).status().unwrap().success()
+    );
+    let mut m = w.try_client(&beta).unwrap();
+    m.send(Request::Trust { yes: true });
+    // Both projects count their questions from the start, and so does a new daemon.
+    l.say("ask ls");
+    m.say("ask rm x");
+    assert_eq!(l.approval().id, m.approval().id);
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    let cards = "[...document.querySelectorAll('.card pre')].map((e) => e.textContent).join()";
+    b.js("$('project').selectedIndex = [...$('project').options].findIndex((o) => o.textContent.startsWith('projekt')); $('project').onchange()");
+    b.until(&format!("{cards} === 'ls'"));
+    b.js("$('project').selectedIndex = 1 - $('project').selectedIndex; $('project').onchange()");
+    assert_eq!(b.js(cards), "", "the old project's question is still there");
+    b.live();
+    assert_eq!(b.js(cards), "rm x");
+
+    // The daemon is replaced while the page is open.
+    b.js("$('project').selectedIndex = 1 - $('project').selectedIndex; $('project').onchange()");
+    b.until(&format!("{cards} === 'ls'"));
+    w.kill();
+    w.start();
+    let mut l = w.client();
+    l.say("ask rm y");
+    l.approval();
+    b.until("!stream");
+    b.live();
+    assert_eq!(b.js(cards), "rm y");
+}
