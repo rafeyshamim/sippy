@@ -26,7 +26,7 @@ fn hello() -> Welcome {
         info: Info {
             branch: "main".into(),
             head: "e31a41c Bump something".into(),
-            dirty: 3,
+            dirty: Some(3),
             model: "claude-sonnet".into(),
             max_workers: 1,
             input_tokens: 45_120,

@@ -16,6 +16,8 @@ use std::{
 #[cfg(debug_assertions)]
 #[path = "daemon/alerts.rs"]
 mod alerts;
+#[path = "daemon/life.rs"]
+mod life;
 #[path = "daemon/remote.rs"]
 mod remote;
 

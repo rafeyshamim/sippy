@@ -83,6 +83,12 @@ pub enum Msg {
     },
     /// Something the user must know, from sippy itself.
     Notice(String),
+    /// What [`Project::look`] found.
+    Looked {
+        branch: Option<String>,
+        head: Option<String>,
+        dirty: Option<usize>,
+    },
     Shutdown,
 }
 
@@ -192,6 +198,9 @@ pub struct Project {
     waiting: Vec<(ClientId, Who)>,
     counter: u64,
     info: Info,
+    looking: bool,
+    /// Something changed while it was looking.
+    look_again: bool,
     alerts: Watch,
 }
 
@@ -264,6 +273,8 @@ impl Project {
             waiting: Vec::new(),
             counter: 0,
             info: Info::default(),
+            looking: false,
+            look_again: false,
             alerts,
         };
         let c = &p.shared.config;
@@ -362,10 +373,12 @@ impl Project {
                     let w = Reply::Welcome(Box::new(self.welcome()));
                     self.broadcast(&w);
                 }
-                self.look().await;
+                let branch = self.repo.branch().await;
+                self.on_branch(branch);
                 self.clients.push((id, tx));
                 let welcome = Reply::Welcome(Box::new(self.welcome()));
                 self.reply(id, &welcome);
+                self.look();
             }
             Msg::Leave(id) => {
                 self.clients.retain(|c| c.0 != id);
@@ -387,6 +400,17 @@ impl Project {
                 self.alerts.seen();
             }
             Msg::Notice(text) => self.item(ItemKind::Error, text),
+            Msg::Looked { branch, head, dirty } => {
+                self.on_branch(branch);
+                self.info.head = one_line(&head.unwrap_or_default(), 200);
+                self.info.dirty = dirty;
+                self.info.free_gb = available_gb();
+                self.tell_info();
+                self.looking = false;
+                if std::mem::take(&mut self.look_again) {
+                    self.look();
+                }
+            }
             Msg::Session { who, run, event } => self.on_event(who, run, event).await,
             Msg::Checked { task, run, result } => self.on_checked(task, run, result).await,
             Msg::ToolChecked { task, run, call, result } => {
@@ -432,13 +456,25 @@ impl Project {
         }
     }
 
-    /// Reads what may have changed outside of sippy.
-    async fn look(&mut self) {
-        self.branch = self.repo.branch().await.unwrap_or_else(|| "no branch".into());
+    fn on_branch(&mut self, branch: Option<String>) {
+        self.branch = branch.unwrap_or_else(|| "no branch".into());
         self.info.branch = clean(&self.branch);
-        self.info.head = one_line(&clean(&self.repo.last().await.unwrap_or_default()), 200);
-        self.info.dirty = self.repo.dirty().await.unwrap_or_default();
-        self.info.free_gb = available_gb();
+    }
+
+    /// Reads what may have changed outside of sippy. That takes seconds in a large repository,
+    /// so nobody waits for it: the facts follow as [`Reply::Info`].
+    fn look(&mut self) {
+        if std::mem::replace(&mut self.looking, true) {
+            self.look_again = true;
+            return;
+        }
+        let (repo, tx) = (self.repo.clone(), self.tx.clone());
+        tokio::task::spawn_local(async move {
+            let (head, dirty) = tokio::join!(repo.last(), repo.dirty());
+            // Last, because this is what a merge goes by.
+            let branch = repo.branch().await;
+            let _ = tx.send(Msg::Looked { branch, head, dirty: dirty.ok() }).await;
+        });
     }
 
     fn tell_info(&mut self) {
@@ -829,8 +865,8 @@ impl Project {
                 // Something said at the very end of a turn may still be on its way.
                 let more = more || self.live(who).is_some_and(|l| l.sent != heard);
                 self.on_turn_done(who, outcome, more).await;
-                self.look().await;
                 self.tell_info();
+                self.look();
             }
             Event::Exited { code, stderr } => self.on_exit(who, code, &stderr),
         }
@@ -1065,14 +1101,22 @@ impl Project {
                 let (title, prompt) = (one_line(&text("title"), 72), text("prompt"));
                 ensure!(!title.is_empty() && !prompt.is_empty(), "title and prompt are needed");
                 let id = self.create(title, prompt, args["follow_up"] == true)?;
-                let mut answer = format!("T{id} created.");
-                let dirty = self.repo.dirty().await?;
-                if dirty > 0 {
-                    answer += &format!(
-                        " The user has {dirty} uncommitted files; the worker does not see those changes."
-                    );
-                }
-                answer
+                // Counting can take seconds, and only the orchestrator needs the number.
+                let Some(commands) = self.brain.as_ref().map(|l| l.commands.clone()) else {
+                    return Ok(None);
+                };
+                let (repo, call) = (self.repo.clone(), call.to_owned());
+                tokio::task::spawn_local(async move {
+                    let mut answer = format!("T{id} created.");
+                    let dirty = repo.dirty().await.unwrap_or_default();
+                    if dirty > 0 {
+                        answer += &format!(
+                            " The user has {dirty} uncommitted files; the worker does not see those changes."
+                        );
+                    }
+                    let _ = commands.send(Command::ToolResult { id: call, result: json!(answer) });
+                });
+                return Ok(None);
             }
             "task_list" => {
                 let open =
@@ -1597,8 +1641,7 @@ impl Project {
             self.item(ItemKind::Info, &line);
             self.news.push(line.clone());
             self.clean_up(i).await;
-            self.look().await;
-            self.tell_info();
+            self.look();
             return Ok(line);
         }
         // The branch moved on: bring that into the worktree and check the result there.

@@ -144,8 +144,9 @@ pub struct Info {
     pub branch: String,
     /// The last commit: short id and subject.
     pub head: String,
-    /// Files that differ from it.
-    pub dirty: usize,
+    /// Files that differ from it. `None`: not counted yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirty: Option<usize>,
     /// What the orchestrator runs on, as chosen or, once known, as the agent named it.
     pub model: String,
     /// The version of Claude Code, once known.

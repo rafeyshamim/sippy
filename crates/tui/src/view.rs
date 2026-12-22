@@ -166,15 +166,19 @@ fn aside(f: &mut Frame, app: &App, area: Rect) {
         let cut = if end.len() < path.len() { "…" } else { "" };
         project.push(row("folder", format!("{cut}{end}")));
         project.push(row("branch", i.branch.clone()));
-        if !i.head.is_empty() {
-            project.push(row("commit", i.head.clone()));
-        }
+        let head = match (&*i.head, i.dirty) {
+            ("", None) => "…",
+            ("", _) => "none yet",
+            (head, _) => head,
+        };
+        project.push(row("commit", head.into()));
         project.push(row(
             "files",
             match i.dirty {
-                0 => "all committed".into(),
-                1 => "1 not committed".into(),
-                n => format!("{n} not committed"),
+                None => "…".into(),
+                Some(0) => "all committed".into(),
+                Some(1) => "1 not committed".into(),
+                Some(n) => format!("{n} not committed"),
             },
         ));
         let checks = if h.checks.is_empty() { "none".into() } else { h.checks.join(", ") };
