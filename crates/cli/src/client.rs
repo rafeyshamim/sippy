@@ -57,7 +57,12 @@ pub async fn status() -> Result<ExitCode> {
 }
 
 pub async fn stop() -> Result<ExitCode> {
-    let socket = Paths::from_env()?.socket();
+    let paths = Paths::from_env()?;
+    // First, because an open page would start the daemon again.
+    if sippy_remote::stop(&paths).await? {
+        println!("the page for phones is closed; `sippy remote on` opens it again");
+    }
+    let socket = paths.socket();
     let Ok(mut s) = UnixStream::connect(&socket).await else {
         println!("sippy is not running");
         return Ok(ExitCode::SUCCESS);

@@ -16,6 +16,23 @@ sippy (terminal) --unix socket--> daemon --pipes--> claude (orchestrator, read-o
 - `crates/core/src/policy.rs`: what is allowed or refused without asking.
 - `crates/tui`: `app.rs` is the state and the keys, `view.rs` draws it, neither does I/O.
 
+## The page for phones
+
+`crates/remote` is a process of its own (`sippy remote serve`, port 7433, TLS 1.3) and a client of the
+daemon like the terminal. It is off until the user sets it up.
+
+- A phone needs two things: a token it got once by scanning the laptop's screen (10 minutes, one use,
+  5 tries) and a 6-digit code (RFC 6238; each works once). Without the token a code cannot be tried.
+  Five wrong codes: 15 minutes of waiting.
+- Cookies are `Secure`, `HttpOnly`, `SameSite=Strict`; changes need our own `Origin`; the page shows
+  everything as text and its policy forbids foreign scripts.
+- Only private addresses are answered (and Tailscale's). `allowed()` in `server.rs` lists what a phone
+  may ask for.
+- The secrets are in `~/.local/share/sippy/remote/` (0700). Claude gets deny rules for that folder.
+
+Limits: the certificate is our own, so on the first visit somebody in the same network could pretend to
+be the laptop; pair at home, not in a café. Someone with the unlocked phone and its Passwords app is you.
+
 ## Protection against an agent that misbehaves
 
 | Risk | Answer |

@@ -16,7 +16,7 @@ use nix::{
 };
 use project::{ClientId, Msg, Project};
 use sippy_agents::{Line, bridge::Bridge, next_line};
-use sippy_core::proto::{Reply, Request};
+use sippy_core::proto::{ProjectInfo, Reply, Request};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -36,7 +36,7 @@ use tokio::{
 };
 
 pub use check::found;
-pub use paths::Paths;
+pub use paths::{Paths, private_dir};
 
 const MAX_REQUEST: usize = 4 * 1024 * 1024;
 /// Without clients and work the daemon ends after this time.
@@ -50,7 +50,8 @@ pub struct Shared {
     claude: PathBuf,
     /// Our own program, found before an update can replace it.
     sippy: PathBuf,
-    busy: RefCell<HashMap<i64, bool>>,
+    /// Per project: at work, and how many questions are open.
+    status: RefCell<HashMap<i64, (bool, usize)>>,
     /// Workers per project; the limit counts all of them.
     running: RefCell<HashMap<i64, usize>>,
 }
@@ -67,7 +68,9 @@ struct Server {
 }
 
 /// Runs until it is told to stop. Returns at once if another daemon runs already.
-pub async fn serve(paths: Paths, claude: PathBuf) -> Result<()> {
+///
+/// `stay`: also without clients and work.
+pub async fn serve(paths: Paths, claude: PathBuf, stay: bool) -> Result<()> {
     // Leaves the terminal it was started from. Fails harmlessly when it has none.
     let _ = nix::unistd::setsid();
     for d in [&paths.runtime, &paths.data, &paths.cache] {
@@ -96,7 +99,7 @@ pub async fn serve(paths: Paths, claude: PathBuf) -> Result<()> {
         bridge: Bridge::open(bridge_dir)?,
         claude,
         sippy: std::env::current_exe()?,
-        busy: RefCell::default(),
+        status: RefCell::default(),
         running: RefCell::default(),
         paths,
     });
@@ -136,10 +139,10 @@ pub async fn serve(paths: Paths, claude: PathBuf) -> Result<()> {
             _ = int.recv() => break,
             _ = hup.recv() => {}
             _ = quiet.tick() => {
-                let busy = server.shared.busy.borrow().values().any(|b| *b);
+                let busy = server.shared.status.borrow().values().any(|s| s.0);
                 if server.clients.get() > 0 || busy {
                     since = Instant::now();
-                } else if since.elapsed() > LONELY {
+                } else if !stay && since.elapsed() > LONELY {
                     break;
                 }
             }
@@ -211,6 +214,22 @@ impl Server {
             Request::Hello { version, cwd } => (version, cwd),
             Request::Shutdown => {
                 self.stop.notify_one();
+                return Ok(());
+            }
+            Request::Projects => {
+                let status = self.shared.status.borrow();
+                let info = |(id, root): (i64, String)| {
+                    let root = PathBuf::from(root);
+                    let name = root.file_name().unwrap_or_default().to_string_lossy();
+                    let (busy, waiting) = status.get(&id).copied().unwrap_or_default();
+                    ProjectInfo { name: sippy_core::clean(&name), root, busy, waiting }
+                };
+                let known = self.shared.store.trusted()?.into_iter().map(info);
+                let mut list: Vec<_> = known.filter(|p| p.root.is_dir()).collect();
+                list.sort_by(|a, b| a.name.cmp(&b.name));
+                if let Some(tx) = tx {
+                    let _ = tx.try_send(serde_json::to_string(&Reply::Projects { list })?.into());
+                }
                 return Ok(());
             }
             _ => bail!("the first message must be hello"),

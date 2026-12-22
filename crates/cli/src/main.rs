@@ -1,6 +1,8 @@
+mod autostart;
 mod client;
 mod doctor;
 mod mcp;
+mod remote;
 mod run;
 
 use anyhow::{Result, bail};
@@ -14,6 +16,8 @@ The interface and `run` use your Claude plan; the other commands do not.
 
   sippy                     open the terminal interface in this repository
   sippy status              show this repository's tasks
+  sippy remote              use sippy from a phone in the same network (on, off, reset)
+  sippy autostart on|off    start sippy when you log in; asks first
   sippy stop                end the daemon and all agents; tasks can go on later
   sippy doctor              check the agents on this computer; uses no quota
   sippy run [OPTIONS] TEXT  talk to one agent; USES THAT AGENT'S QUOTA
@@ -53,6 +57,22 @@ fn start() -> Result<ExitCode> {
         Some(Value(v)) => v.string()?,
         Some(other) => return Err(other.unexpected().into()),
     };
+    let word = match &*command {
+        "remote" | "autostart" => match args.next()? {
+            Some(Value(v)) => Some(v.string()?),
+            Some(other) => return Err(other.unexpected().into()),
+            None => None,
+        },
+        _ => None,
+    };
+    let mut stay = false;
+    if command == "daemon" {
+        match args.next()? {
+            Some(Long("stay")) => stay = true,
+            Some(other) => return Err(other.unexpected().into()),
+            None => {}
+        }
+    }
     if command != "run"
         && let Some(a) = args.next()?
     {
@@ -62,8 +82,10 @@ fn start() -> Result<ExitCode> {
         "doctor" => block_on(doctor::doctor()),
         "status" => block_on(client::status()),
         "stop" => block_on(client::stop()),
+        "remote" => block_on(remote::run(word)),
+        "autostart" => autostart::run(word),
         "daemon" => block_on(async {
-            sippy_daemon::serve(sippy_daemon::Paths::from_env()?, program(AgentKind::Claude))
+            sippy_daemon::serve(sippy_daemon::Paths::from_env()?, program(AgentKind::Claude), stay)
                 .await?;
             Ok(ExitCode::SUCCESS)
         }),

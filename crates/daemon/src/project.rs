@@ -145,6 +145,8 @@ struct Worker {
     own_check: Option<AbortHandle>,
     /// Merge as soon as the checks are good again.
     merge_after: bool,
+    /// Discard as soon as the process has ended.
+    discard_after: bool,
     /// The worker's last report was a question.
     question: bool,
     held: Option<ClientId>,
@@ -282,8 +284,10 @@ impl Project {
                 },
                 _ = tick.tick(), if timer => self.on_tick(),
             }
+            self.late_discards().await;
             self.pump().await;
-            self.shared.busy.borrow_mut().insert(self.row.id, self.is_busy());
+            let status = (self.is_busy(), self.questions.len());
+            self.shared.status.borrow_mut().insert(self.row.id, status);
         }
         self.shutdown(&mut rx).await;
     }
@@ -321,7 +325,7 @@ impl Project {
                 _ => break,
             }
         }
-        self.shared.busy.borrow_mut().insert(self.row.id, false);
+        self.shared.status.borrow_mut().insert(self.row.id, (false, 0));
     }
 
     fn on_tick(&mut self) {
@@ -470,7 +474,7 @@ impl Project {
 
     async fn request(&mut self, client: ClientId, r: Request) -> Result<()> {
         match r {
-            Request::Hello { .. } | Request::Shutdown => {}
+            Request::Hello { .. } | Request::Projects | Request::Shutdown => {}
             Request::Trust { yes } => {
                 // Not read again here: only what was shown can be accepted.
                 if let Some(e) = &self.config_error {
@@ -611,6 +615,8 @@ impl Project {
                 spec.writable = vec![cache];
             }
         }
+        // The keys for phones. An agent has no business there.
+        spec.secret = vec![self.shared.paths.data.join("remote")];
         let resuming = spec.resume.is_some();
         let Session { commands, mut events, pid } = spawn(&spec, Some(&self.shared.bridge))?;
         self.shared.store.add_proc(pid)?;
@@ -1135,7 +1141,12 @@ impl Project {
     }
 
     fn set_state(&mut self, i: usize, state: TaskState, note: &str) {
-        let t = &mut self.workers[i].record.task;
+        let w = &mut self.workers[i];
+        // Going on takes back a discard that still waits.
+        if state.active() || state == TaskState::Queued {
+            w.discard_after = false;
+        }
+        let t = &mut w.record.task;
         t.state = state;
         t.note = one_line(note, 200);
         t.since = now();
@@ -1552,11 +1563,32 @@ impl Project {
         ))
     }
 
+    async fn late_discards(&mut self) {
+        for i in 0..self.workers.len() {
+            let w = &mut self.workers[i];
+            if w.live.is_none() && std::mem::take(&mut w.discard_after) {
+                let task = w.record.task.id;
+                if let Err(e) = self.discard(task).await {
+                    self.item(ItemKind::Error, format!("{e:#}"));
+                }
+            }
+        }
+    }
+
     async fn discard(&mut self, task: u32) -> Result<()> {
         let i = self.index(task)?;
         self.free(i)?;
+        let w = &mut self.workers[i];
+        ensure!(!w.record.task.state.active(), "stop T{task} first");
+        ensure!(!w.record.task.state.closed(), "T{task} is {}", w.record.task.state.name());
+        // Its process may need a moment to end, and could still write files until then.
+        if let Some(l) = &mut w.live {
+            l.stop();
+            w.discard_after = true;
+            self.note(task, "is being discarded");
+            return Ok(());
+        }
         let w = &self.workers[i];
-        ensure!(!w.record.task.state.active() && w.live.is_none(), "stop T{task} first");
         let mut line = format!("T{task} discarded");
         if self.worktree(task).exists() {
             // Nothing is really lost: git keeps the commit for some weeks.
@@ -1650,6 +1682,7 @@ impl Worker {
             check_run: 0,
             own_check: None,
             merge_after: false,
+            discard_after: false,
             question: false,
             held: None,
         }

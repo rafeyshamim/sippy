@@ -19,6 +19,31 @@ Then write what you want, as in Claude Code.
 Questions are answered with a line (`y`, `a`, `n` or `n` with a reason) and Enter, never with one
 key, because a question can appear while you are typing something else.
 
+## From your phone
+
+`sippy remote` on the laptop, then two scans with the iPhone:
+
+1. The first code goes into the Passwords app. From then on it shows a 6-digit code for sippy.
+2. The second one opens the page in Safari. Enter the 6-digit code; the phone is now paired.
+
+Later, open the same address (bookmark it, or add it to the home screen) and enter a new code. A
+login lasts 12 hours. You can chat, answer questions, read diffs and logs, merge, stop and discard.
+Trusting a project, "always allow" and opening Claude Code need the laptop.
+
+- Laptop and phone must be in the same network. From elsewhere you need a VPN such as Tailscale;
+  never forward the port in your router.
+- Safari warns once, because sippy makes its own certificate.
+- There are no notifications: you see a question when you open the page.
+- `sippy remote off` closes the page, `on` opens it again, `reset` forgets all phones. Lost phone:
+  `sippy remote reset`.
+
+## Start with the computer
+
+`sippy autostart on` shows what it will write and asks first. It adds two files in
+`~/.config/systemd/user/`, no system files, so sippy starts when you log in, not before. The page for
+phones starts too, but only if you switched it on. No task goes on by itself.
+`sippy autostart off` removes both files.
+
 ## `sippy.toml` in the project (optional)
 
 ```toml

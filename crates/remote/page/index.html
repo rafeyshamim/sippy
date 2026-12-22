@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="sippy">
+<title>sippy</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header hidden id="top">
+  <strong>sippy</strong>
+  <select id="project" aria-label="Project"></select>
+  <button id="logout" class="quiet">Log out</button>
+</header>
+<main id="login" hidden>
+  <h1>sippy</h1>
+  <p id="hint"></p>
+  <form id="codeform">
+    <label for="code">6-digit code from Passwords</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+    <button>Log in</button>
+  </form>
+</main>
+<main id="chat" hidden>
+  <div id="items" aria-live="polite"></div>
+  <pre id="partial"></pre>
+</main>
+<footer hidden id="bottom">
+  <div id="note" role="status"></div>
+  <div id="questions"></div>
+  <details id="taskbox"><summary></summary><div id="tasks"></div></details>
+  <form id="say">
+    <textarea id="text" rows="1" placeholder="Message sippy" aria-label="Message"></textarea>
+    <button id="send">Send</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </form>
+</footer>
+<dialog id="page"><button id="close">Close</button><h2></h2><pre></pre></dialog>
+</body>
+</html>

@@ -1,0 +1,205 @@
+"use strict";
+// Everything from the laptop is shown as text, never as HTML.
+const $ = (id) => document.getElementById(id);
+const make = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+let source, stream = "", tasks = [], questions = [], partial = "", busy = false;
+// The part after "#" never leaves the phone by itself; it is sent once, for pairing.
+let pairing = location.hash.slice(1);
+if (pairing) history.replaceState(null, "", "/");
+
+const note = (t) => { $("note").textContent = t || ""; };
+
+async function call(path, body) {
+  try {
+    const r = await fetch(path, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+    const v = await r.json();
+    return { ok: r.ok, status: r.status, v };
+  } catch {
+    return { ok: false, status: 0, v: { error: "The laptop does not answer. Is it on and in the same network?" } };
+  }
+}
+
+async function start() {
+  const { ok, v } = await call("/api/state");
+  if (!ok) { show(false); $("hint").textContent = v.error; return; }
+  if (!v.in) {
+    show(false);
+    $("hint").textContent = pairing ? `Pair this phone with ${v.host}.`
+      : v.paired ? `Log in to ${v.host}.`
+      : `This phone is not paired. Run "sippy remote" on the laptop and scan the code it shows.`;
+    $("codeform").hidden = !pairing && !v.paired;
+    return;
+  }
+  const list = $("project"), old = localStorage.getItem("project");
+  list.replaceChildren(...v.projects.map((p) => {
+    const o = make("option", "", p.name + (p.waiting ? ` (${p.waiting} waiting)` : p.busy ? " (working)" : ""));
+    o.value = p.id;
+    return o;
+  }));
+  if (v.projects.some((p) => p.id === old)) list.value = old;
+  show(true);
+  if (v.projects.length) open(); else note("Open a project with sippy on the laptop first.");
+}
+
+function show(inside) {
+  for (const id of ["top", "chat", "bottom"]) $(id).hidden = !inside;
+  $("login").hidden = inside;
+  if (!inside && source) { source.close(); source = undefined; }
+}
+
+function open() {
+  if (source) source.close();
+  stream = "";
+  localStorage.setItem("project", $("project").value);
+  source = new EventSource("/api/events?p=" + $("project").value);
+  source.addEventListener("stream", (e) => { stream = e.data; note(); });
+  source.onmessage = (e) => apply(JSON.parse(e.data));
+  source.onerror = () => {
+    stream = "";
+    note("Connection lost. Trying again.");
+    // Closed for good: probably logged out.
+    if (source && source.readyState === EventSource.CLOSED) setTimeout(start, 1500);
+  };
+}
+
+async function send(r) {
+  const a = await call("/api/send?s=" + stream, r);
+  if (a.status === 401) start();
+  note(a.ok ? "" : a.v.error);
+  return a.ok;
+}
+
+function apply(r) {
+  switch (r.t) {
+    case "welcome":
+      $("items").replaceChildren();
+      r.items.forEach(item);
+      tasks = r.tasks; questions = r.approvals; partial = r.partial; busy = r.busy;
+      if (!r.trusted) note("The project's settings changed. Open sippy on the laptop and agree first.");
+      if (r.problem) note(r.problem);
+      drawTasks(); drawQuestions(); drawPartial(true);
+      break;
+    case "item": item(r); if (r.kind === "assistant") partial = ""; drawPartial(); break;
+    case "delta": partial += r.text; drawPartial(); break;
+    case "busy": busy = r.on; if (!busy) partial = ""; drawPartial(); break;
+    case "task": {
+      const i = tasks.findIndex((t) => t.id === r.id);
+      if (i < 0) tasks.push(r); else tasks[i] = r;
+      drawTasks();
+      break;
+    }
+    case "approval": questions.push(r); drawQuestions(); break;
+    case "approval_gone": questions = questions.filter((q) => q.id !== r.id); drawQuestions(); break;
+    case "page": page(r); break;
+    case "error": note(r.text); break;
+    case "cleared": $("items").replaceChildren(); partial = ""; drawPartial(); break;
+  }
+}
+
+const atEnd = () => { const c = $("chat"); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
+const toEnd = () => { const c = $("chat"); c.scrollTop = c.scrollHeight; };
+
+function item(i) {
+  const end = atEnd();
+  $("items").append(make("div", i.kind, i.text));
+  if (end) toEnd();
+}
+
+function drawPartial(jump) {
+  const end = jump || atEnd();
+  $("partial").textContent = partial || (busy ? "…" : "");
+  $("stop").hidden = !busy;
+  if (end) toEnd();
+}
+
+const cards = new Map();
+function drawQuestions() {
+  for (const [id, card] of cards) {
+    if (!questions.some((q) => q.id === id)) { card.remove(); cards.delete(id); }
+  }
+  for (const q of questions) {
+    if (cards.has(q.id)) continue;
+    const card = make("div", "card"), row = make("div", "row");
+    card.append(make("strong", "", `${q.who} asks: ${q.tool}`), make("pre", "", q.detail), row);
+    const buttons = [["Yes", "yes", true], ["No", "no", false]].map(([text, cls, allow]) => {
+      const b = make("button", cls, text);
+      // It may appear right under a finger that was about to tap something else.
+      b.disabled = true;
+      setTimeout(() => { b.disabled = false; }, 1200);
+      b.onclick = async () => {
+        buttons.forEach((x) => { x.disabled = true; });
+        const ok = await send({ t: "answer", id: q.id, allow, always: false, reason: "" });
+        if (!ok) buttons.forEach((x) => { x.disabled = false; });
+      };
+      return b;
+    });
+    row.append(...buttons);
+    $("questions").append(card);
+    cards.set(q.id, card);
+  }
+}
+
+const names = { needs_user: "needs you" };
+const closed = ["done", "merged", "discarded"];
+function drawTasks() {
+  const open = tasks.filter((t) => !closed.includes(t.state));
+  $("taskbox").hidden = !tasks.length;
+  $("taskbox").querySelector("summary").textContent =
+    open.length ? open.map((t) => `T${t.id} ${names[t.state] || t.state}`).join(" · ") : "Tasks";
+  $("tasks").replaceChildren(...[...open, ...tasks.filter((t) => closed.includes(t.state)).reverse()].map((t) => {
+    const box = make("div", "task"), row = make("div", "row");
+    const add = (text, f) => { const b = make("button", "", text); b.onclick = f; row.append(b); };
+    const n = { task: t.id };
+    const sure = (text, r) => () => { if (confirm(text)) send(r); };
+    const checks = t.checks === true ? "checks passed" : t.checks === false ? "CHECKS FAILED" : "NOT checked";
+    add("Log", () => send({ t: "log", ...n }));
+    if (t.added + t.removed) add("Diff", () => send({ t: "diff", ...n }));
+    if (t.state === "ready") add("Merge", sure(`Merge T${t.id}? ${t.title}, +${t.added} −${t.removed}, ${checks}`, { t: "merge", ...n }));
+    if (["running", "checking", "queued"].includes(t.state)) add("Stop", () => send({ t: "task_stop", ...n }));
+    if (["paused", "failed"].includes(t.state)) add("Go on", () => send({ t: "task_resume", ...n }));
+    if (!closed.includes(t.state)) {
+      add("Write", () => { const text = prompt(`To the worker of T${t.id}`); if (text) send({ t: "task_say", ...n, text }); });
+      if (!["running", "checking"].includes(t.state)) add("Discard", sure(`Discard T${t.id} and its changes?`, { t: "discard", ...n }));
+    }
+    box.append(make("div", "", `T${t.id} ${t.title}`), make("div", "tool", `${names[t.state] || t.state} · ${t.note}`), row);
+    return box;
+  }));
+}
+
+function page(r) {
+  const d = $("page"), pre = d.querySelector("pre");
+  d.querySelector("h2").textContent = r.title;
+  if (r.diff) {
+    pre.replaceChildren(...r.body.split("\n").slice(0, 5000).map((l) =>
+      make("div", l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "", l || " ")));
+  } else pre.textContent = r.body;
+  if (!d.open) d.showModal();
+}
+
+$("codeform").onsubmit = async (e) => {
+  e.preventDefault();
+  const code = $("code").value;
+  $("code").value = "";
+  const a = pairing ? await call("/api/pair", { token: pairing, code }) : await call("/api/login", { code });
+  if (a.ok) { pairing = ""; start(); } else $("hint").textContent = a.v.error;
+};
+$("say").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("text").value;
+  if (!text.trim()) return;
+  if (await send({ t: "say", text })) { $("text").value = ""; toEnd(); }
+};
+$("stop").onclick = () => send({ t: "interrupt" });
+$("project").onchange = open;
+$("close").onclick = () => $("page").close();
+$("logout").onclick = async () => { await call("/api/logout", {}); start(); };
+// An iPhone stops pages in the background. Coming back needs a fresh look.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("chat").hidden && (!source || source.readyState !== EventSource.OPEN)) start();
+});
+start();

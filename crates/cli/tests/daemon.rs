@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "daemon/remote.rs"]
+mod remote;
+
 const LIMIT: Duration = Duration::from_secs(8);
 
 fn sippy() -> PathBuf {
@@ -327,6 +330,11 @@ fn the_brain_cannot_write_and_gets_only_our_server() {
         assert!(args.contains(part), "{part}: {args}");
     }
     assert!(!args.contains("dangerously"));
+    // The keys for phones are closed to it, for reading files and for commands.
+    let keys = format!("{}/data/sippy/remote", w.dir.display());
+    let rules = [format!(r#""deny":["Read(/{keys}/**)"]"#), format!(r#""denyRead":["{keys}"]"#)];
+    assert!(args.contains(&rules[0]), "{args}");
+    assert!(args.contains(&rules[1]) || !args.contains("sandbox"), "{args}");
 }
 
 #[test]
@@ -770,6 +778,22 @@ fn a_new_chat_and_a_thrown_away_task() {
     let hash = i.text.rsplit(' ').next().unwrap();
     assert_eq!(w.git(&["show", &format!("{hash}:b.txt")]), "x");
     assert!(!w.worktree(1).exists());
+}
+
+#[test]
+fn discarding_while_the_process_still_ends() {
+    let w = World::new("");
+    let mut c = w.trusted();
+    c.create("script linger ; write b.txt x");
+    c.task(1, TaskState::Ready);
+    c.send(Request::Discard { task: 1 });
+    c.until(|r| matches!(r, Reply::Task(t) if t.note.contains("being discarded")));
+    c.task(1, TaskState::Discarded);
+    c.until(|r| matches!(r, Reply::Item(i) if i.text.contains("still in")));
+    assert!(!w.worktree(1).exists());
+    // Once is enough.
+    c.send(Request::Discard { task: 1 });
+    assert!(c.error().contains("is discarded"));
 }
 
 #[test]

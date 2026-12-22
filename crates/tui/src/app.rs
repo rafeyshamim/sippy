@@ -150,6 +150,7 @@ impl App {
                 self.external = Some(External { task, program, args, cwd });
             }
             Reply::Error { text } => self.notice = Some(text),
+            Reply::Projects { .. } => {}
             Reply::Cleared => {
                 self.items.clear();
                 self.cache.clear();

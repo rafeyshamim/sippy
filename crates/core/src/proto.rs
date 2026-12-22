@@ -54,6 +54,8 @@ pub enum Request {
     Release {
         task: Option<u32>,
     },
+    /// Which projects there are. Only as the first and only message.
+    Projects,
     /// Ends the daemon and every agent.
     Shutdown,
 }
@@ -89,11 +91,24 @@ pub enum Reply {
         args: Vec<String>,
         cwd: PathBuf,
     },
+    /// The projects the user agreed to.
+    Projects {
+        list: Vec<ProjectInfo>,
+    },
     Error {
         text: String,
     },
     /// The conversation was started anew.
     Cleared,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub root: PathBuf,
+    pub name: String,
+    pub busy: bool,
+    /// Open questions.
+    pub waiting: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

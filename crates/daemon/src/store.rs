@@ -57,6 +57,13 @@ impl Store {
         })?)
     }
 
+    /// The projects the user agreed to, by name of the folder.
+    pub fn trusted(&self) -> Result<Vec<(i64, String)>> {
+        let mut q = self.0.prepare("SELECT id, root FROM project WHERE trusted IS NOT NULL")?;
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn save_project(&self, p: &ProjectRow) -> Result<()> {
         let sql = "UPDATE project SET trusted = ?2, chat = ?3, brain = ?4 WHERE id = ?1";
         self.0.prepare_cached(sql)?.execute(params![p.id, p.trusted, p.chat, p.brain])?;

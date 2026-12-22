@@ -13,8 +13,12 @@ serde_json.workspace = true
 sippy-agents.workspace = true
 sippy-core.workspace = true
 sippy-daemon.workspace = true
+sippy-remote.workspace = true
 sippy-tui.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 
 [lints]
 workspace = true

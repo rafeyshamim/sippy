@@ -86,7 +86,13 @@ async fn main() {
         let msg = if f.later.is_empty() {
             match f.lines.next_line().await.unwrap() {
                 Some(l) => serde_json::from_str(&l).unwrap(),
-                None => return,
+                None => {
+                    // The word "linger": this process takes its time to end.
+                    if f.args.iter().any(|a| a == "linger") {
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                    }
+                    return;
+                }
             }
         } else {
             f.later.remove(0)
@@ -259,6 +265,7 @@ impl Fake {
                 return Box::pin(self.turn(&format!("script {todo}"))).await;
             }
             "echo" => self.text(rest),
+            "linger" => self.args.push("linger".into()),
             "tool" => {
                 self.tool("ls -la");
                 self.text("done");

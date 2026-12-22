@@ -55,6 +55,8 @@ pub struct Spec {
     /// Folders outside `cwd` that sandboxed commands may write to.
     pub writable: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
+    /// Folders the agent must never read. Claude only.
+    pub secret: Vec<PathBuf>,
     /// Only check that the agent answers. No session, no prompt, no usage.
     pub probe: bool,
     /// Our own program, started by Claude as `sippy mcp`.
@@ -77,6 +79,7 @@ impl Spec {
             sandbox: false,
             writable: Vec::new(),
             env: Vec::new(),
+            secret: Vec::new(),
             probe: false,
             sippy,
             grace: Duration::from_secs(3),
@@ -154,13 +157,21 @@ fn command_for(spec: &Spec, bridge: Option<&Registration>) -> Result<tokio::proc
             if let Some(text) = &spec.instructions {
                 c.args(["--append-system-prompt", text]);
             }
+            let mut settings = json!({});
+            if !spec.secret.is_empty() {
+                // Two slashes start an absolute path in these rules.
+                let rules = spec.secret.iter().map(|d| format!("Read(/{}/**)", d.display()));
+                settings["permissions"] = json!({"deny": rules.collect::<Vec<_>>()});
+            }
             if spec.sandbox {
-                let sandbox = json!({
+                settings["sandbox"] = json!({
                     "enabled": true,
                     "autoAllowBashIfSandboxed": true,
-                    "filesystem": {"allowWrite": spec.writable},
+                    "filesystem": {"allowWrite": spec.writable, "denyRead": spec.secret},
                 });
-                c.args(["--settings", &json!({"sandbox": sandbox}).to_string()]);
+            }
+            if settings != json!({}) {
+                c.args(["--settings", &settings.to_string()]);
             }
             match bridge {
                 Some(b) => {
