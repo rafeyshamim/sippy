@@ -1,19 +1,22 @@
-:root { color-scheme: light dark; --line: #8885; --dim: #888; --hot: #c60; --ok: #2a7; --bad: #d33; }
+:root { color-scheme: light dark; --line: #8885; --dim: #666; --hot: #c60; --ok: #187a4b; --bad: #c22; }
+@media (prefers-color-scheme: dark) { :root { --dim: #a0a0a0; --ok: #3c9; --bad: #f77; } }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 [hidden] { display: none !important; }
-body { display: flex; flex-direction: column; height: 100dvh; font: 16px/1.45 system-ui, sans-serif; }
+body { display: flex; flex-direction: column; height: 100dvh; background: Canvas; font: 16px/1.45 system-ui, sans-serif; }
 header { display: flex; gap: .6rem; align-items: center; padding: calc(.5rem + env(safe-area-inset-top)) .8rem .5rem; border-bottom: 1px solid var(--line); }
+header h1 { font-size: inherit; margin: 0; }
 header select { flex: 1; min-width: 0; }
 main { flex: 1; overflow-y: auto; padding: .8rem; overflow-wrap: anywhere; }
 footer { border-top: 1px solid var(--line); padding: .5rem .8rem 0; max-height: 75dvh; overflow-y: auto; }
 /* Below 16px an iPhone zooms in when a field gets the focus. */
 input, textarea, select, button { font: inherit; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: .5rem; }
-button { min-height: 2.75rem; }
+button, select, input, textarea, summary { min-height: 2.75rem; }
+summary { padding: .6rem 0; }
 button:disabled { opacity: .4; }
 .quiet { border: 0; background: none; color: var(--dim); }
-.yes { background: var(--ok); color: #fff; }
-.no { background: var(--bad); color: #fff; }
+.yes { background: #187a4b; color: #fff; }
+.no { background: #c22; color: #fff; }
 #login { width: min(22rem, 100%); margin: auto; flex: 0 1 auto; }
 #login form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
 #code { font-size: 1.6rem; letter-spacing: .3rem; text-align: center; }

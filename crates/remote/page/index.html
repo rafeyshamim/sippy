@@ -11,7 +11,7 @@
 </head>
 <body>
 <header hidden id="top">
-  <strong>sippy</strong>
+  <h1>sippy</h1>
   <select id="project" aria-label="Project"></select>
   <button id="logout" class="quiet">Log out</button>
 </header>
@@ -24,7 +24,7 @@
     <button>Log in</button>
   </form>
 </main>
-<main id="chat" hidden>
+<main id="chat" tabindex="0" aria-label="Conversation" hidden>
   <div id="items" aria-live="polite"></div>
   <pre id="partial"></pre>
 </main>
@@ -38,6 +38,6 @@
     <button id="stop" type="button" hidden>Stop</button>
   </form>
 </footer>
-<dialog id="page"><button id="close">Close</button><h2></h2><pre></pre></dialog>
+<dialog id="page" aria-labelledby="title"><button id="close">Close</button><h2 id="title"></h2><pre></pre></dialog>
 </body>
 </html>

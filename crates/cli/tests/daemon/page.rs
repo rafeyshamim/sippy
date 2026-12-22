@@ -337,3 +337,43 @@ fn buttons_of_a_busy_task_stay_and_labels_are_true() {
     b.js("location.hash = 'abc'");
     b.until("location.hash === '' && pairing === 'abc'");
 }
+
+#[test]
+fn everything_can_be_read_and_hit() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    l.say("tool");
+    l.idle();
+    l.say("limit");
+    l.idle();
+    l.create("write a.txt two");
+    l.task(1, TaskState::Ready);
+    l.say("ask x");
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    b.until("document.querySelector('.card')");
+    b.js("$('taskbox').open = true; send({t: 'diff', task: 1})");
+    b.until("$('page').open");
+    // WCAG's formula; 4.5 is what normal text needs.
+    let contrast = "(() => {
+      const c = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+      const rgb = (x) => { c.fillStyle = 'Canvas'; c.fillStyle = x; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+      const light = (x) => { const [r, g, b] = rgb(x).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+      const back = (e) => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; } };
+      return [...document.querySelectorAll('.tool, .info, .error, #note, #logout, .add, .del, .yes, .no')].map((e) => {
+        const [a, b] = [light(getComputedStyle(e).color), light(back(e) || 'white')].sort((x, y) => y - x);
+        return [e.className || e.id, Math.round((a + .05) / (b + .05) * 10) / 10];
+      }).filter((x) => x[1] < 4.5);
+    })()";
+    let small = "[...document.querySelectorAll('button, select, input, textarea, summary')].filter((e) => e.checkVisibility() \
+        && e.getBoundingClientRect().height < 44).map((e) => e.id || e.tagName)";
+    for scheme in ["light", "dark"] {
+        let feature = json!({"name": "prefers-color-scheme", "value": scheme});
+        b.order("Emulation.setEmulatedMedia", json!({"features": [feature]}));
+        assert_eq!(b.js(contrast), json!([]), "{scheme}: too little contrast");
+    }
+    assert_eq!(b.js(small), json!([]), "too small for a finger");
+    let names = b.js("[!!$('page').getAttribute('aria-labelledby'), !!document.querySelector('#top h1'), $('chat').tabIndex]");
+    assert_eq!(names, json!([true, true, 0]));
+}
