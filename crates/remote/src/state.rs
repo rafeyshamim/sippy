@@ -83,8 +83,9 @@ impl Safe {
 
     fn certificate(&self) -> Result<()> {
         let mut p = rcgen::CertificateParams::new(vec![local_name(), "localhost".into()])?;
-        // iPhones refuse certificates that are valid for more than 825 days.
-        let year = 1970 + (now() / 31_556_952) as i32;
+        // iPhones want this usage to be named, and at most 825 days.
+        p.extended_key_usages.push(rcgen::ExtendedKeyUsagePurpose::ServerAuth);
+        let year = first_year(now());
         p.not_before = rcgen::date_time_ymd(year, 1, 1);
         p.not_after = rcgen::date_time_ymd(year + 2, 1, 1);
         p.distinguished_name.push(rcgen::DnType::CommonName, "sippy");
@@ -205,6 +206,13 @@ impl State {
     }
 }
 
+/// The year a new certificate is valid from.
+fn first_year(now: u64) -> i32 {
+    // Two days back: an average year runs up to a day ahead of the calendar, and a certificate
+    // from tomorrow is not valid.
+    1970 + (now.saturating_sub(2 * 86400) / 31_556_952) as i32
+}
+
 pub fn host_name() -> String {
     let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     let name: String =
@@ -219,4 +227,24 @@ pub fn local_name() -> String {
 
 pub fn safe(data: &Path) -> Safe {
     Safe(data.join("remote"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iphones_get_the_certificate_they_want() {
+        let dir = std::env::temp_dir().join(format!("sippy-cert-{}", std::process::id()));
+        let safe = Safe(dir.clone());
+        safe.create(std::net::Ipv4Addr::LOCALHOST, 1).unwrap();
+        let cert = safe.tls().unwrap().0;
+        fs::remove_dir_all(dir).unwrap();
+        // The number of "serverAuth" (1.3.6.1.5.5.7.3.1).
+        let server = [0x2b, 6, 1, 5, 5, 7, 3, 1];
+        assert!(cert.windows(8).any(|w| w == server));
+        // 31 December 2026 at 20:00 UTC and 1 January 2027 at 12:00.
+        assert_eq!(first_year(1_798_747_200), 2026);
+        assert!(first_year(1_798_804_800) <= 2027);
+    }
 }
