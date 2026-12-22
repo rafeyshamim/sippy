@@ -12,6 +12,7 @@ let source, heard = 0, stream = "", tasks = [], questions = [], partial = "", bu
 // The part after "#" never leaves the phone by itself; it is sent once, for pairing.
 let pairing = location.hash.slice(1);
 if (pairing) history.replaceState(null, "", "/");
+addEventListener("hashchange", () => location.reload());
 
 const note = (t) => { $("note").textContent = t || ""; };
 
@@ -45,13 +46,20 @@ async function start() {
   }
   const list = $("project"), old = localStorage.getItem("project");
   list.replaceChildren(...v.projects.map((p) => {
-    const o = make("option", "", p.name + (p.waiting ? ` (${p.waiting} waiting)` : p.busy ? " (working)" : ""));
+    const o = make("option");
     o.value = p.id;
+    o.dataset.name = p.name;
+    label(o, p);
     return o;
   }));
   if (v.projects.some((p) => p.id === old)) list.value = old;
   show(true);
   if (v.projects.length) open(); else note("Open a project with sippy on the laptop first.");
+}
+
+function label(o, p) {
+  const text = o.dataset.name + (p.waiting ? ` (${p.waiting} waiting)` : p.busy ? " (working)" : "");
+  if (o.textContent !== text) o.textContent = text;
 }
 
 function show(inside) {
@@ -67,7 +75,11 @@ function open() {
   source = new EventSource("/api/events?p=" + $("project").value);
   forget();
   heard = Date.now();
-  source.addEventListener("projects", () => { heard = Date.now(); });
+  source.addEventListener("projects", (e) => {
+    heard = Date.now();
+    const list = JSON.parse(e.data);
+    for (const o of $("project").options) label(o, list.find((p) => p.id === o.value) || {});
+  });
   source.addEventListener("stream", (e) => { forget(); stream = e.data; note(); });
   source.onmessage = (e) => apply(JSON.parse(e.data));
   source.onerror = () => {
@@ -107,9 +119,13 @@ function apply(r) {
     case "delta": partial += r.text; drawPartial(); break;
     case "busy": busy = r.on; if (!busy) partial = ""; drawPartial(); break;
     case "task": {
-      const i = tasks.findIndex((t) => t.id === r.id);
+      const i = tasks.findIndex((t) => t.id === r.id), old = tasks[i];
       if (i < 0) tasks.push(r); else tasks[i] = r;
-      drawTasks();
+      // A worker changes its note all the time; new buttons each time would slip from under
+      // a finger and take the focus away.
+      if (old && ["state", "title", "added", "removed", "checks"].every((k) => old[k] === r[k])) {
+        $("t" + r.id).textContent = about(r);
+      } else drawTasks();
       break;
     }
     case "approval": questions.push(r); drawQuestions(); break;
@@ -118,6 +134,8 @@ function apply(r) {
     case "error": note(r.text); break;
     case "cleared": $("items").replaceChildren(); partial = ""; drawPartial(); break;
   }
+  const working = busy || tasks.some((t) => ["queued", "running", "checking"].includes(t.state));
+  label($("project").selectedOptions[0], { waiting: questions.length, busy: working });
 }
 
 // Whether the reader is at the end. Questions, tasks and the keyboard take room from the
@@ -174,6 +192,7 @@ function drawQuestions() {
 
 const names = { needs_user: "needs you" };
 const closed = ["done", "merged", "discarded"];
+const about = (t) => `${names[t.state] || t.state} · ${t.note}`;
 function drawTasks() {
   const open = tasks.filter((t) => !closed.includes(t.state));
   $("taskbox").hidden = !tasks.length;
@@ -194,7 +213,9 @@ function drawTasks() {
       add("Write", () => { const text = prompt(`To the worker of T${t.id}`); if (text) send({ t: "task_say", ...n, text }); });
       if (!["running", "checking"].includes(t.state)) add("Discard", sure(`Discard T${t.id} and its changes?`, { t: "discard", ...n }));
     }
-    box.append(make("div", "", `T${t.id} ${t.title}`), make("div", "tool", `${names[t.state] || t.state} · ${t.note}`), row);
+    const now = make("div", "tool", about(t));
+    now.id = "t" + t.id;
+    box.append(make("div", "", `T${t.id} ${t.title}`), now, row);
     return box;
   }));
 }

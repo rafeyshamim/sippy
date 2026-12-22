@@ -310,3 +310,30 @@ fn the_end_of_the_conversation_stays_in_sight() {
     b.until("$('items').lastChild.textContent === 'more'");
     assert_eq!(b.js("$('chat').scrollTop"), 0);
 }
+
+#[test]
+fn buttons_of_a_busy_task_stay_and_labels_are_true() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    l.create(&format!("script {} slow", "tool ; sh sleep 0.05 ; ".repeat(40)));
+    b.until("tasks[0].state === 'running' && tasks[0].note.includes('ls -la')");
+    b.js("$('taskbox').open = true; document.querySelector('.task button').focus()");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(b.js("document.activeElement.textContent"), "Log");
+    b.until("document.querySelector('.task .tool').textContent.includes('ls -la')");
+    b.js("send({t: 'task_stop', task: 1})");
+    b.until("tasks[0].state === 'paused'");
+
+    let label = "$('project').selectedOptions[0].textContent";
+    b.say("ask x");
+    b.until(&format!("{label} === 'projekt ü (1 waiting)'"));
+    b.js("send({t: 'answer', id: questions[0].id, allow: false, always: false, reason: ''})");
+    b.until(&format!("{label} === 'projekt ü'"));
+
+    // Another link in the same tab.
+    b.js("location.hash = 'abc'");
+    b.until("location.hash === '' && pairing === 'abc'");
+}
