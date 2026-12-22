@@ -19,17 +19,17 @@ pub async fn doctor() -> Result<ExitCode> {
     );
     let mut ok = true;
     match &git {
-        Some(v) => line(true, "git", v),
-        None => {
+        Ok(v) => line(true, "git", v),
+        Err(e) => {
             ok = false;
-            line(false, "git", "not found; sippy needs it");
+            line(false, "git", &format!("{e}; sippy needs it"));
         }
     }
     match &claude {
-        Some(v) => line(true, "claude", &format!("{v} (login not checked)")),
-        None => {
+        Ok(v) => line(true, "claude", &format!("{v} (login not checked)")),
+        Err(e) => {
             ok = false;
-            line(false, "claude", "not found; sippy needs it");
+            line(false, "claude", &format!("{e}; sippy needs it"));
         }
     }
     line(codex.is_ok(), "codex", &codex.unwrap_or_else(|e| format!("{e} (optional)")));
@@ -63,11 +63,20 @@ fn line(ok: bool, name: &str, text: &str) {
     println!("{} {name:<8} {}", if ok { "✓" } else { "✗" }, one_line(text, 200));
 }
 
-async fn version(program: PathBuf) -> Option<String> {
+async fn version(program: PathBuf) -> Result<String, String> {
     let run =
         Process::new(program).arg("--version").stdin(Stdio::null()).kill_on_drop(true).output();
-    let out = tokio::time::timeout(Duration::from_secs(10), run).await.ok()?.ok()?;
-    out.status.success().then(|| one_line(&String::from_utf8_lossy(&out.stdout), 60))
+    match tokio::time::timeout(Duration::from_secs(10), run).await {
+        Err(_) => Err("no answer within 10 seconds".into()),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => Err("not found".into()),
+        Ok(Err(e)) => Err(format!("cannot start: {e}")),
+        Ok(Ok(out)) if out.status.success() => {
+            Ok(one_line(&String::from_utf8_lossy(&out.stdout), 60))
+        }
+        Ok(Ok(out)) => {
+            Err(format!("failed: {}", one_line(&String::from_utf8_lossy(&out.stderr), 100)))
+        }
+    }
 }
 
 /// Starts the agent, says hello and stops it again.
@@ -101,4 +110,18 @@ fn available_gb() -> Option<f64> {
     let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
     let kb: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
     Some(kb / 1024.0 / 1024.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_broken_program_is_not_called_missing() {
+        assert_eq!(version("/no/such/program".into()).await, Err("not found".into()));
+        let e = version("false".into()).await.unwrap_err();
+        assert!(e.starts_with("failed"), "{e}");
+        let e = version(std::env::temp_dir()).await.unwrap_err();
+        assert!(e.starts_with("cannot start"), "{e}");
+    }
 }
