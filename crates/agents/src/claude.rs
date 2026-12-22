@@ -197,8 +197,23 @@ impl Driver for Claude {
                 _ => {}
             },
             "rate_limit_event" => {
-                // `utilization` has no documented unit, so it is not turned into a percentage.
                 let info = &msg["rate_limit_info"];
+                if let Some(all) = info["unifiedWindows"].as_object().filter(|a| !a.is_empty()) {
+                    for (name, w) in all {
+                        // Not documented, but seen live: 0.9 is 90 %.
+                        let used = w["utilization"].as_f64().filter(|u| (0.0..=1.5).contains(u));
+                        emit(
+                            out,
+                            Event::Quota {
+                                window: name.clone(),
+                                used_percent: used.map(|u| (u * 100.0).round()),
+                                resets_at: w["resetsAt"].as_u64(),
+                                blocked: text(w, "status") == "rejected",
+                            },
+                        );
+                    }
+                    return;
+                }
                 emit(
                     out,
                     Event::Quota {
@@ -221,8 +236,17 @@ impl Driver for Claude {
             }
             Command::Steer(t) => self.send(t, out),
             Command::Interrupt if !self.open.is_empty() => {
-                self.interrupting = true;
-                out.push(Action::Signal);
+                // SIGINT also stops the turn, but then Claude ends and takes the next prompt with
+                // it. So that is only for a second try.
+                if std::mem::replace(&mut self.interrupting, true) {
+                    out.push(Action::Signal);
+                    return;
+                }
+                out.push(Action::Write(json!({
+                    "type": "control_request",
+                    "request_id": Uuid::new_v4().to_string(),
+                    "request": {"subtype": "interrupt"},
+                })));
             }
             Command::Interrupt
             | Command::Answer { .. }
@@ -322,6 +346,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_how_much_of_the_plan_is_used() {
+        let w = json!({"five_hour": {"utilization": 0.9, "resetsAt": 7, "status": "allowed"},
+            "seven_day": {"utilization": 64, "status": "rejected"}});
+        let info = json!({"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": w});
+        let out = run(
+            &mut Claude::default(),
+            json!({"type": "rate_limit_event", "rate_limit_info": info}),
+        );
+        let quota = |window: &str, used_percent, resets_at, blocked| {
+            Action::Emit(Event::Quota { window: window.into(), used_percent, resets_at, blocked })
+        };
+        // An unknown unit is not guessed.
+        assert_eq!(
+            out,
+            [quota("five_hour", Some(90.0), Some(7), false), quota("seven_day", None, None, true)]
+        );
+    }
+
+    #[test]
     fn interrupt_needs_a_running_turn() {
         let mut d = Claude::default();
         let mut out = Out::new();
@@ -329,7 +372,9 @@ mod tests {
         assert!(out.is_empty());
         sent(&mut d, "x");
         d.on_command(Command::Interrupt, &mut out);
-        assert_eq!(out, [Action::Signal]);
+        d.on_command(Command::Interrupt, &mut out);
+        let [Action::Write(ask), Action::Signal] = &out[..] else { panic!("{out:?}") };
+        assert_eq!(ask["request"]["subtype"], "interrupt");
         let out = run(
             &mut d,
             json!({"type":"result","subtype":"error_during_execution","is_error":true}),

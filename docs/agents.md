@@ -21,7 +21,7 @@ Session ─▶ runner (process, pipes, signals) ─▶ driver (messages ⇄ even
 | Permission question | `--permission-prompt-tool` → `sippy mcp` → Unix socket | JSON-RPC request | JSON-RPC request |
 | Add to a running turn | yes | yes (`turn/steer`) | no: becomes the next prompt |
 | Reason for a refusal reaches the agent | yes | yes, as an added message | no; sippy warns |
-| Stop a turn | SIGINT | `turn/interrupt` | `session/cancel` |
+| Stop a turn | `control_request` with `interrupt` on stdin | `turn/interrupt` | `session/cancel` |
 | Resume | `--resume` | `thread/resume` | `session/resume` |
 
 ## Things that are easy to get wrong
@@ -37,8 +37,10 @@ Session ─▶ runner (process, pipes, signals) ─▶ driver (messages ⇄ even
   the account first.
 - **"Allow always" is never used.** Such rules may be kept by the agent, where they would
   outlive sippy's control. sippy will remember its own rules.
-- **`rate_limit_event.utilization` (Claude) has no documented unit**, so sippy shows no
-  percentage from it. The answer to `/usage` has a real one (0-100).
+- **SIGINT ends Claude after the turn**, and the next prompt is lost with it (seen live). The
+  message on stdin stops the turn and keeps the session. SIGINT is only for a second try.
+- **`rate_limit_event` (Claude) reports the plan in `unifiedWindows`**; `utilization` 0.9 means
+  90 %. Seen live, not documented, so other values are shown without a percentage.
 - **Command arguments are visible to other users** of the computer. The bridge token is
   in a file only you can read, not in the arguments.
 
@@ -50,14 +52,14 @@ Session ─▶ runner (process, pipes, signals) ─▶ driver (messages ⇄ even
 | Antigravity: start, new session, set model, set mode | real program, no prompt |
 | Everything else in the first table | imitated agents, built from the official docs |
 
-**Still to try with the real programs. This uses a little quota, so it needs a yes first:**
+Tried with the real Claude Code 2.1.355 on 22 December 2026, on a copy of a Rust project: the
+orchestrator reads the code and calls `task_create`, the worker changes files in its sandbox, uses
+`check` and `report`, the result is merged as one commit with only the user's name. A refused
+permission question reaches the agent word for word. Stopping, going on after stopping, and
+`--resume` after a restart of the daemon work.
 
-1. Claude: does the process survive SIGINT in stream-json mode, or must sippy resume it?
-2. Claude: a real permission question through `sippy mcp`.
-3. Claude: the tool names for `--read-only` (`Read,Grep,Glob`).
-4. Claude: does `/usage` as a prompt really cost nothing?
-5. Antigravity: a permission question, cancelling, resuming, token counts.
-6. Codex: a first turn, after `codex login`.
-7. The whole interface with the real Claude Code: does the orchestrator call `task_create` well, does
-   the worker use `check` and `report`, does `--resume` find a session of an ended process.
-8. Claude's sandbox switched on through `--settings` (needs `socat`).
+**Still to try. This uses a little quota, so it needs a yes first:**
+
+1. Claude's sandbox still asked before one long command with several `cargo` calls. Find out why.
+2. Antigravity: a permission question, cancelling, resuming, token counts.
+3. Codex: a first turn, after `codex login`.

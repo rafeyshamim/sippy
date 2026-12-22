@@ -798,7 +798,10 @@ impl Project {
                     blocked,
                 };
                 self.quotas.retain(|o| o.0.window != q.window);
-                let full = blocked || used_percent.is_some_and(|p| p >= 80.0);
+                // Some of the short window is left to the user. The week's one may stay full for
+                // days, so it holds tasks back only at the very end.
+                let most = if window.contains("day") { 95.0 } else { 80.0 };
+                let full = blocked || used_percent.is_some_and(|p| p >= most);
                 // Without a time from Claude, try again after a quarter of an hour.
                 let until = if full { resets_at.unwrap_or(now() + 900) } else { 0 };
                 self.quotas.push((q.clone(), until));

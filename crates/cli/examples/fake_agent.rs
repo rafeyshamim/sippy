@@ -21,6 +21,8 @@ struct Fake {
     args: Vec<String>,
     lines: Lines<BufReader<Stdin>>,
     int: Signal,
+    /// Like the real Claude: after SIGINT it finishes the turn and ends.
+    quit: bool,
     session: String,
     turn: u32,
     next: u64,
@@ -69,6 +71,7 @@ async fn main() {
         args,
         lines,
         int,
+        quit: false,
         session: String::new(),
         turn: 0,
         next: 100,
@@ -111,6 +114,7 @@ impl Fake {
         let reply = |r: Value| say(&json!({"jsonrpc": "2.0", "id": id, "result": r}));
         let p = &m["params"];
         match m["method"].as_str().unwrap_or("") {
+            "" if interrupt(&m) => {}
             "" if self.kind == Kind::Claude => {
                 assert_eq!(m["type"], "user");
                 let prompt = m["message"]["content"].as_str().unwrap().to_owned();
@@ -191,6 +195,9 @@ impl Fake {
                     "user_message_uuid": id, "session_id": self.session,
                     "usage": {"input_tokens": 1, "cache_read_input_tokens": 9, "output_tokens": 5},
                 }));
+                if self.quit {
+                    std::process::exit(0);
+                }
             }
             Kind::Codex => {
                 let status = ["completed", "interrupted", "failed"][end as usize];
@@ -253,7 +260,7 @@ impl Fake {
                 let name = format!("mcp__sippy__{name}");
                 let call = call_mcp(self.arg("--mcp-config"), &name, args);
                 let answer = tokio::select! {
-                    _ = self.int.recv() => return End::Cancelled,
+                    _ = self.stopped() => return End::Cancelled,
                     a = call => a,
                 };
                 self.text(&answer);
@@ -400,7 +407,10 @@ impl Fake {
         let end = Instant::now() + time;
         loop {
             tokio::select! {
-                _ = self.int.recv(), if self.kind == Kind::Claude => return None,
+                _ = self.int.recv(), if self.kind == Kind::Claude => {
+                    self.quit = true;
+                    return None;
+                }
                 line = timeout(end - Instant::now(), self.lines.next_line()) => {
                     // Like the real ones: a closed stdin ends the program after the turn.
                     let Ok(line) = line else { return Some(String::new()) };
@@ -416,6 +426,7 @@ impl Fake {
                             say(&json!({"id": m["id"], "result": {}}));
                             return m["params"]["input"][0]["text"].as_str().map(Into::into);
                         }
+                        "" if interrupt(&m) => return None,
                         "" if self.kind == Kind::Claude => {
                             let steer = m["message"]["content"].as_str().unwrap().to_owned();
                             self.steered.push(m["uuid"].clone());
@@ -428,11 +439,33 @@ impl Fake {
         }
     }
 
+    /// Claude only. Ends when somebody stops the turn.
+    async fn stopped(&mut self) {
+        loop {
+            tokio::select! {
+                _ = self.int.recv() => {
+                    self.quit = true;
+                    return;
+                }
+                line = self.lines.next_line() => match line.unwrap() {
+                    Some(l) => {
+                        let m: Value = serde_json::from_str(&l).unwrap();
+                        if interrupt(&m) {
+                            return;
+                        }
+                        self.later.push(m);
+                    }
+                    None => std::future::pending().await,
+                },
+            }
+        }
+    }
+
     async fn permission(&mut self, cmd: &str) -> Option<String> {
         if self.kind == Kind::Claude {
             let ask = ask_mcp(self.arg("--mcp-config"), self.arg("--permission-prompt-tool"), cmd);
             return tokio::select! {
-                _ = self.int.recv() => None,
+                _ = self.stopped() => None,
                 a = ask => Some(a),
             };
         }
@@ -476,6 +509,16 @@ async fn ask_mcp(config: Option<String>, tool: Option<String>, cmd: &str) -> Str
     } else {
         format!("denied: {}", d["message"].as_str().unwrap())
     }
+}
+
+/// Answers, as the real one does, when the message asks to stop the turn.
+fn interrupt(m: &Value) -> bool {
+    let yes = m["type"] == "control_request" && m["request"]["subtype"] == "interrupt";
+    if yes {
+        let answer = json!({"subtype": "success", "request_id": m["request_id"]});
+        say(&json!({"type": "control_response", "response": answer}));
+    }
+    yes
 }
 
 async fn call_mcp(config: Option<String>, tool: &str, args: Value) -> String {

@@ -5,8 +5,8 @@ runs Claude Code, Codex and Antigravity sessions in the background, checks the r
 and reports back.
 
 **Status: phase 1 of 5.** The terminal interface, the daemon, the orchestrator, one Claude worker, the
-phone page and the autostart are there. Talking to the real Claude Code works; tasks (worker, checks,
-merge) have only run with imitated agents so far. Codex and Antigravity only work through `sippy run`;
+phone page and the autostart are there. A whole task with the real Claude Code (worker, checks,
+merge) works. Codex and Antigravity only work through `sippy run`;
 the orchestrator does not use them yet.
 
 - How to use it: [`docs/using.md`](docs/using.md)

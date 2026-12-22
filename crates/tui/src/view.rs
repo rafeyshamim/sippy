@@ -58,6 +58,15 @@ fn fit(s: &str, width: usize) -> String {
     out
 }
 
+/// Claude's names for the parts of the plan, in plain words.
+fn window(name: &str) -> String {
+    match name {
+        "five_hour" => "5 hours".into(),
+        "seven_day" => "week".into(),
+        _ => name.replace('_', " "),
+    }
+}
+
 fn panel(title: impl Into<Line<'static>>, border: Style) -> Block<'static> {
     Block::bordered().border_type(BorderType::Rounded).border_style(border).title(title)
 }
@@ -197,7 +206,7 @@ fn aside(f: &mut Frame, app: &App, area: Rect) {
 
     let mut plan = Vec::new();
     for q in &app.quotas {
-        let name = q.window.replace('_', " ");
+        let name = window(&q.window);
         let value = match q.percent {
             _ if q.blocked => "limit reached".to_owned(),
             Some(p) => format!("{p:.0}%"),
@@ -225,7 +234,7 @@ fn aside(f: &mut Frame, app: &App, area: Rect) {
     if plan.is_empty() {
         plan.push(Line::styled("no numbers from Claude yet", DIM));
     }
-    panels.push(("Plan", plan));
+    panels.insert(2, ("Plan", plan));
 
     let closed = app.tasks.iter().rev().filter(|t| t.state.closed()).take(5);
     let closed: Vec<Line> = closed
@@ -547,8 +556,10 @@ fn footer(f: &mut Frame, app: &App, area: Rect, wide: bool) {
         let reset = q.resets_at.map(|t| t.saturating_sub(now())).filter(|t| *t > 0);
         let reset = reset.map(|t| format!(", resets in {}", span(t))).unwrap_or_default();
         match q.percent {
-            _ if q.blocked => Some(format!("{} {} limit reached{reset}", q.agent, q.window)),
-            Some(p) => Some(format!("{} {} {p:.0}%{reset}", q.agent, q.window)),
+            _ if q.blocked => {
+                Some(format!("{} {} limit reached{reset}", q.agent, window(&q.window)))
+            }
+            Some(p) => Some(format!("{} {} {p:.0}%{reset}", q.agent, window(&q.window))),
             None => None,
         }
     };

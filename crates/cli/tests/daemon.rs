@@ -756,6 +756,9 @@ fn stopping_and_a_worker_with_a_question() {
     c.until(|r| matches!(r, Reply::Busy { on: true }));
     c.send(Request::Interrupt);
     c.until(|r| matches!(r, Reply::Item(i) if i.text == "stopped"));
+    // The same process goes on, and what is said next is not lost.
+    c.say("echo still here");
+    c.until(|r| matches!(r, Reply::Item(i) if i.text == "still here"));
     c.idle();
     let ask = json!({"status": "question", "summary": "Blue or red?"});
     let args = json!({"title": "Paint", "prompt": format!("call report {ask}"), "follow_up": true});
