@@ -196,8 +196,10 @@ function page(r) {
   const d = $("page"), pre = d.querySelector("pre");
   d.querySelector("h2").textContent = r.title;
   if (r.diff) {
-    pre.replaceChildren(...r.body.split("\n").slice(0, 5000).map((l) =>
+    const lines = r.body.split("\n"), rest = lines.length - 5000;
+    pre.replaceChildren(...lines.slice(0, 5000).map((l) =>
       make("div", l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "", l || " ")));
+    if (rest > 0) pre.append(make("div", "error", `… ${rest} more lines; read them on the laptop.`));
   } else pre.textContent = r.body;
   if (!d.open) d.showModal();
 }

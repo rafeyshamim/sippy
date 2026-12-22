@@ -261,3 +261,21 @@ fn a_dead_connection_is_noticed() {
     l.idle();
     b.until("$('items').textContent.includes('while you slept')");
 }
+
+#[test]
+fn long_pages_can_be_closed_and_say_what_is_missing() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    l.create("sh seq 7000 > b.txt");
+    l.task(1, TaskState::Ready);
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    b.js("send({t: 'diff', task: 1})");
+    b.until("$('page').open");
+    b.js("$('page').scrollTop = 1e9");
+    let end = b.js("$('page').querySelector('pre').lastChild.textContent");
+    assert!(end.as_str().unwrap().contains("more lines"), "{end}");
+    let close = b.js("(() => { const r = $('close').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()");
+    assert_eq!(close, true, "Close is out of reach");
+}

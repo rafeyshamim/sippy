@@ -31,3 +31,4 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.4 ui-monosp
 dialog { width: 96vw; height: 92dvh; max-width: none; border: 1px solid var(--line); border-radius: .6rem; }
 .add { color: var(--ok); }
 .del { color: var(--bad); }
+#close { position: sticky; top: 0; }
