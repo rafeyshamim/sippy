@@ -12,6 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Only debug builds let a test lead them to imitated servers.
+#[cfg(debug_assertions)]
+#[path = "daemon/alerts.rs"]
+mod alerts;
 #[path = "daemon/remote.rs"]
 mod remote;
 

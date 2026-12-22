@@ -89,13 +89,14 @@ impl Alerts {
     }
 
     /// Reported again and again while it lasts, but news only once.
-    fn limit(&self, project: i64, window: &str, resets_at: Option<u64>) {
+    fn limit(&self, project: i64, agent: &str, window: &str, resets_at: Option<u64>) {
         let mut limits = self.limits.borrow_mut();
         limits.retain(|_, until| *until > now());
-        if limits.contains_key(window) || window.is_empty() && !limits.is_empty() {
+        let key = format!("{agent}{window}");
+        if limits.contains_key(&key) || key.is_empty() && !limits.is_empty() {
             return;
         }
-        limits.insert(window.into(), resets_at.unwrap_or(now() + LIMIT_SECS));
+        limits.insert(key.clone(), resets_at.unwrap_or(now() + LIMIT_SECS));
         let which = match window {
             "five_hour" | "session" => "The 5-hour limit",
             w if w.contains("day") || w.contains("week") => "The weekly limit",
@@ -103,11 +104,7 @@ impl Alerts {
         };
         // Now it is known which one.
         self.change(|r| r.gone(&About::Limit(String::new())));
-        self.add(
-            About::Limit(window.into()),
-            project,
-            format!("{which} of your Claude plan is reached"),
-        );
+        self.add(About::Limit(key), project, format!("{which} of your plan is reached"));
     }
 
     /// Sends what is due, one message after the other. Never ends.
@@ -254,7 +251,7 @@ impl Watch {
                 self.alerts.change(|r| r.gone(&About::Question(project, id.clone())));
             }
             Reply::Quota(q) if q.blocked || q.percent.is_some_and(|p| p >= 100.0) => {
-                self.alerts.limit(project, &q.window, q.resets_at);
+                self.alerts.limit(project, &q.agent, &q.window, q.resets_at);
             }
             Reply::Busy { on: true } => drop(self.since.get_or_insert_with(Instant::now)),
             Reply::Busy { on: false } => {
@@ -288,7 +285,7 @@ impl Watch {
 
     /// A turn failed because of the plan's limit, and nobody said which one.
     pub fn limit(&self) {
-        self.alerts.limit(self.project, "", None);
+        self.alerts.limit(self.project, "", "", None);
     }
 }
 
@@ -386,7 +383,7 @@ mod tests {
         assert!(w.lines().is_empty());
         a.limit();
         a.saw(&quota("five_hour", 100.0, later));
-        let want = ["The 5-hour limit of your Claude plan is reached"];
+        let want = ["The 5-hour limit of your plan is reached"];
         assert_eq!(w.lines(), want);
         for p in [100.0, 101.0] {
             a.saw(&quota("five_hour", p, later));
@@ -395,9 +392,9 @@ mod tests {
         }
         assert!(w.lines().is_empty());
         b.saw(&quota("seven_day", 100.0, later));
-        assert_eq!(w.lines(), ["The weekly limit of your Claude plan is reached"]);
+        assert_eq!(w.lines(), ["The weekly limit of your plan is reached"]);
         // The window began anew.
-        w.1.limits.borrow_mut().insert("five_hour".into(), now() - 1);
+        w.1.limits.borrow_mut().insert("claudefive_hour".into(), now() - 1);
         b.saw(&quota("five_hour", 100.0, later));
         assert_eq!(w.lines(), want);
     }

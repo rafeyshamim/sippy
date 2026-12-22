@@ -16,7 +16,7 @@ pub enum About {
     Question(i64, String),
     Task(i64, u32),
     Answer(i64),
-    /// A window of the plan, which all projects share. Empty: not known which.
+    /// An agent and a window of its plan, which all projects share. Empty: not known which.
     Limit(String),
 }
 
