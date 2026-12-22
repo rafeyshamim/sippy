@@ -184,3 +184,17 @@ fn a_tap_answers_the_question_on_the_screen() {
     b.live();
     assert_eq!(b.js(cards), "rm y");
 }
+
+#[test]
+fn a_refusal_is_shown() {
+    let w = World::new("checks = []");
+    w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    for _ in 0..5 {
+        b.js("send({t: 'merge', task: 9})");
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(b.js("$('note').textContent"), "there is no T9");
+    }
+}

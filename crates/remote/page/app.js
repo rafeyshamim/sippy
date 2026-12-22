@@ -75,9 +75,11 @@ function forget() {
 }
 
 async function send(r, to = stream) {
+  // Before, not after: a refusal of the daemon can be here sooner than the answer to this call.
+  note();
   const a = await call("/api/send?s=" + to, r);
   if (a.status === 401) start();
-  note(a.ok ? "" : a.v.error);
+  if (!a.ok) note(a.v.error);
   return a.ok;
 }
 
