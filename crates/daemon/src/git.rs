@@ -87,7 +87,7 @@ impl Repo {
 
     /// Short id and subject of the last commit.
     pub async fn last(&self) -> Option<String> {
-        self.run(&["log", "-1", "--format=%h %s"]).await.ok()
+        self.run(&["log", "-1", "--no-show-signature", "--format=%h %s"]).await.ok()
     }
 
     /// `None` when no branch is checked out.

@@ -45,3 +45,20 @@ fn a_slow_git_status_holds_up_nobody() {
     // The facts follow when they are known.
     c.until(|r| matches!(r, Reply::Info(i) if i.dirty == Some(1) && i.head.ends_with(" first")));
 }
+
+#[test]
+fn a_signed_commit_is_shown_like_any_other() {
+    let w = World::new("");
+    let raw = w.git(&["cat-file", "commit", "HEAD"]);
+    let (head, text) = raw.split_once("\n\n").unwrap();
+    let sign = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----";
+    fs::write(w.dir.join("commit"), format!("{head}\n{sign}\n\n{text}\n")).unwrap();
+    let file = w.dir.join("commit").display().to_string();
+    let id = w.git(&["hash-object", "-t", "commit", "-w", &file]);
+    w.git(&["reset", "-q", &id]);
+    w.git(&["config", "log.showSignature", "true"]);
+    w.git(&["config", "gpg.program", "ls"]);
+    let mut c = w.client();
+    let Reply::Info(i) = c.until(|r| matches!(r, Reply::Info(_))) else { unreachable!() };
+    assert_eq!(i.head, format!("{} first", &id[..7]));
+}
