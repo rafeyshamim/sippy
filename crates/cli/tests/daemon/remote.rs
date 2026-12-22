@@ -363,7 +363,13 @@ fn autostart_asks_and_writes_only_two_files() {
     fs::create_dir(&bin).unwrap();
     let log = w.dir.join("systemctl.log");
     let script = w.dir.join("script");
-    fs::write(&script, format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display())).unwrap();
+    let broken = w.dir.join("broken");
+    let text = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\ntest ! -e '{}'\n",
+        log.display(),
+        broken.display()
+    );
+    fs::write(&script, text).unwrap();
     // Another program copies them. If this one did, a test that starts a process at the same
     // time could keep the new file open for writing, and then it cannot be started.
     for (from, to) in [(sippy(), "sippy"), (script, "systemctl")] {
@@ -413,7 +419,27 @@ fn autostart_asks_and_writes_only_two_files() {
 
     assert!(run(&exe, "off", "n\n").0 && files() == 2);
     assert!(run(&exe, "off", "y\n").0 && files() == 0);
-    // Somebody else's file stays.
-    fs::write(&units[0], "[Unit]\n").unwrap();
-    assert!(!run(&exe, "on", "y\n").0 && files() == 1);
+    // A systemctl that fails leaves nothing half done, and "off" still works.
+    fs::write(&broken, "").unwrap();
+    assert!(!run(&exe, "on", "y\n").0);
+    assert_eq!(files(), 0, "autostart failed but its files stayed");
+    fs::remove_file(&broken).unwrap();
+    assert!(run(&exe, "on", "y\n").0);
+    fs::write(&broken, "").unwrap();
+    assert!(!run(&exe, "on", "y\n").0 && files() == 2, "it was on before");
+    let wants = dir.join("default.target.wants");
+    fs::create_dir(&wants).unwrap();
+    std::os::unix::fs::symlink(&units[1], wants.join("sippy-remote.service")).unwrap();
+    // Also when one file is gone already.
+    fs::remove_file(&units[0]).unwrap();
+    let r = run(&exe, "off", "y\n");
+    assert!(r.0 && !units[1].exists() && fs::read_dir(&wants).unwrap().count() == 0, "{}", r.1);
+    fs::remove_dir(&wants).unwrap();
+    fs::remove_file(&broken).unwrap();
+
+    // Somebody else's file stays, whatever is in it.
+    for text in [&b"[Unit]\n"[..], b"# caf\xe9\n"] {
+        fs::write(&units[0], text).unwrap();
+        assert!(!run(&exe, "on", "y\n").0 && fs::read(&units[0]).unwrap() == text);
+    }
 }

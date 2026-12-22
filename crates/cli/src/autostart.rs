@@ -56,10 +56,10 @@ pub fn run(what: Option<String>) -> Result<ExitCode> {
     let dir = folder()?;
     let files = UNITS.map(|u| dir.join(u.0));
     for f in &files {
-        let foreign = fs::read_to_string(f).is_ok_and(|t| !t.starts_with(MARK));
+        let foreign = fs::read(f).is_ok_and(|t| !t.starts_with(MARK.as_bytes()));
         ensure!(!foreign, "{} was not written by sippy; move it away first", f.display());
     }
-    let on = files[0].exists();
+    let on = files.iter().any(|f| f.exists());
     match what.as_deref() {
         None => {
             println!(
@@ -98,11 +98,25 @@ pub fn run(what: Option<String>) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             fs::create_dir_all(&dir)?;
+            let before = files.each_ref().map(|f| fs::read(f).ok());
             for (f, (_, about, args)) in files.iter().zip(UNITS) {
                 fs::write(f, unit(about, args, exe, &path.join(":")))?;
             }
-            systemctl(&["daemon-reload"])?;
-            systemctl(&["enable", "--now", UNITS[0].0, UNITS[1].0])?;
+            let done = systemctl(&["daemon-reload"])
+                .and_then(|()| systemctl(&["enable", "--now", UNITS[0].0, UNITS[1].0]));
+            if done.is_err() {
+                if !on {
+                    let _ = systemctl(&["disable", "--now", UNITS[0].0, UNITS[1].0]);
+                }
+                for (f, old) in files.iter().zip(before) {
+                    match old {
+                        Some(old) => fs::write(f, old)?,
+                        None => fs::remove_file(f)?,
+                    }
+                }
+                let _ = systemctl(&["daemon-reload"]);
+                return done.context("autostart stays as it was").map(|()| ExitCode::FAILURE);
+            }
             println!(
                 "Autostart is on: sippy starts when you log in after switching the computer on."
             );
@@ -111,11 +125,13 @@ pub fn run(what: Option<String>) -> Result<ExitCode> {
             if !on {
                 println!("Autostart is off already.");
             } else if agree("Stop starting sippy at login and remove the two files?")? {
-                systemctl(&["disable", UNITS[0].0, UNITS[1].0])?;
-                for f in files.iter().filter(|f| f.exists()) {
+                // Without its files nothing starts at login, whatever systemctl says.
+                let _ = systemctl(&["disable", UNITS[0].0, UNITS[1].0]);
+                let links = UNITS.map(|u| dir.join("default.target.wants").join(u.0));
+                for f in files.iter().chain(&links).filter(|f| f.symlink_metadata().is_ok()) {
                     fs::remove_file(f)?;
                 }
-                systemctl(&["daemon-reload"])?;
+                let _ = systemctl(&["daemon-reload"]);
                 println!("Autostart is off. What runs now goes on until `sippy stop`.");
             } else {
                 println!("Nothing changed.");
