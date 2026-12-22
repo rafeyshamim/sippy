@@ -203,7 +203,10 @@ $("say").onsubmit = async (e) => {
   e.preventDefault();
   const text = $("text").value;
   if (!text.trim()) return;
-  if (await send({ t: "say", text })) { $("text").value = ""; toEnd(); }
+  // Emptied at once, so that a second tap finds nothing to send.
+  $("text").value = "";
+  if (await send({ t: "say", text })) toEnd();
+  else $("text").value = [text, $("text").value].filter(Boolean).join("\n");
 };
 $("stop").onclick = () => send({ t: "interrupt" });
 $("project").onchange = open;

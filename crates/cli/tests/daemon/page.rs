@@ -146,6 +146,10 @@ impl Drop for Browser {
     }
 }
 
+const SLOW: &str = "globalThis.quick ??= fetch; fetch = async (...a) => { \
+    await new Promise((r) => setTimeout(r, 200)); return quick(...a) }";
+const USERS: &str = "[...document.querySelectorAll('#items > .user')].map((e) => e.textContent)";
+
 #[test]
 fn a_tap_answers_the_question_on_the_screen() {
     let mut w = World::new("checks = []");
@@ -197,4 +201,25 @@ fn a_refusal_is_shown() {
         std::thread::sleep(Duration::from_millis(80));
         assert_eq!(b.js("$('note').textContent"), "there is no T9");
     }
+}
+
+#[test]
+fn a_message_goes_out_once_and_nothing_typed_is_lost() {
+    let w = World::new("checks = []");
+    w.trusted();
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    b.js(SLOW);
+    b.say("echo one");
+    b.js("$('say').requestSubmit(); $('text').value = 'typed meanwhile'");
+    b.until("$('items').textContent.includes('one') && !busy");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(b.js(USERS), json!(["echo one"]));
+    assert_eq!(b.js("$('text').value"), "typed meanwhile");
+    // What could not be sent comes back.
+    b.js("fetch = () => Promise.reject(new Error())");
+    b.say("echo two");
+    b.until("$('note').textContent.includes('does not answer')");
+    assert_eq!(b.js("$('text').value"), "echo two");
 }
