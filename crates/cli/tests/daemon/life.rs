@@ -120,3 +120,97 @@ fn a_yes_counts_only_for_the_branch_it_was_given_for() {
     c.task(1, TaskState::Merged);
     assert_eq!(w.git(&["log", "--format=%s", "main"]), "Change a file\nfirst");
 }
+
+/// The daemon is killed at the git command that contains `at`, which then never runs.
+fn killed_at(w: &mut World, at: &str, act: impl FnOnce(&mut World)) {
+    let mark = w.dir.join("reached");
+    w.before_git(&format!(
+        "case \" $* \" in *' {at} '*) echo x > '{}'; sleep 1; exit 1;; esac",
+        mark.display()
+    ));
+    act(w);
+    wait_for(at, || mark.exists());
+    w.kill();
+    w.start();
+}
+
+/// Nothing of a finished task stays in the repository.
+fn nothing_left(w: &World) {
+    wait_for("a branch or a worktree is left", || {
+        w.git(&["branch", "--list", "sippy/*"]).is_empty()
+            && w.git(&["worktree", "list"]).lines().count() == 1
+            && !w.worktree(1).exists()
+    });
+}
+
+#[test]
+fn a_kill_while_the_branch_is_brought_in_does_not_block_the_merge() {
+    let mut w = World::new("");
+    let mut c = w.trusted();
+    c.create("write b.txt x");
+    c.task(1, TaskState::Ready);
+    w.put("c.txt", "x");
+    w.commit("second");
+    killed_at(&mut w, "write-tree", |w| w.trusted().send(Request::Merge { task: 1 }));
+    let mut c = w.client();
+    assert_eq!(c.hello.tasks[0].state, TaskState::Ready);
+    c.send(Request::Merge { task: 1 });
+    c.task(1, TaskState::Merged);
+    assert_eq!(tree(&w), "a.txt\nb.txt\nc.txt\nsippy.toml");
+}
+
+#[test]
+fn a_kill_while_the_worktree_is_made_costs_nothing() {
+    for discard in [true, false] {
+        let mut w = World::new("");
+        w.trusted();
+        // The worktree is there by then, but the daemon does not know its git folder yet.
+        killed_at(&mut w, "--absolute-git-dir", |w| {
+            let args = json!({"title": "Change a file", "prompt": "write b.txt x"});
+            w.trusted().say(&format!("call task_create {args}"));
+        });
+        assert!(w.worktree(1).exists());
+        let mut c = w.client();
+        if discard {
+            c.send(Request::Discard { task: 1 });
+            c.task(1, TaskState::Discarded);
+        } else {
+            c.send(Request::TaskResume { task: 1 });
+            c.task(1, TaskState::Ready);
+            c.send(Request::Merge { task: 1 });
+            c.task(1, TaskState::Merged);
+            assert_eq!(w.read("b.txt"), "x\n");
+        }
+        nothing_left(&w);
+    }
+}
+
+#[test]
+fn a_kill_while_cleaning_up_leaves_no_branch() {
+    let mut w = World::new("");
+    let mut c = w.trusted();
+    c.create("write b.txt x");
+    c.task(1, TaskState::Ready);
+    killed_at(&mut w, "-D", |w| w.trusted().send(Request::Merge { task: 1 }));
+    let c = w.client();
+    assert_eq!(c.hello.tasks[0].state, TaskState::Merged);
+    nothing_left(&w);
+}
+
+#[test]
+fn a_branch_that_is_not_ours_stays() {
+    let w = World::new("");
+    // It has work that is in no other branch.
+    w.git(&["checkout", "-q", "-b", "sippy/t1-change-a-file"]);
+    w.put("mine.txt", "x");
+    w.commit("mine");
+    w.git(&["checkout", "-q", "main"]);
+    let mut c = w.trusted();
+    let args = json!({"title": "Change a file", "prompt": "write b.txt x"});
+    c.say(&format!("call task_create {args}"));
+    let t = c.task(1, TaskState::Failed);
+    assert!(t.note.contains("already exists"), "{t:?}");
+    c.send(Request::Discard { task: 1 });
+    c.until(|r| matches!(r, Reply::Item(i) if i.text.contains("T1 discarded")));
+    assert_eq!(w.git(&["log", "-1", "--format=%s", "sippy/t1-change-a-file"]), "mine");
+}

@@ -116,6 +116,7 @@ pub struct Record {
     /// Files that had a conflict with the user's branch.
     #[serde(default)]
     conflicts: Vec<String>,
+    /// Empty while there is no complete worktree.
     #[serde(default)]
     git_dir: PathBuf,
     #[serde(default)]
@@ -125,6 +126,12 @@ pub struct Record {
     /// What the worker hears when it starts next.
     #[serde(default)]
     next: Option<String>,
+}
+
+impl Record {
+    fn made(&self) -> bool {
+        !self.git_dir.as_os_str().is_empty()
+    }
 }
 
 /// A running agent process.
@@ -284,8 +291,9 @@ impl Project {
         p.info.accent = c.accent.clone();
         p.load_config();
         for i in 0..p.workers.len() {
-            let state = p.workers[i].record.task.state;
-            if state.closed() {
+            let r = &p.workers[i].record;
+            // The end may have come before all was cleaned up.
+            if r.task.state.closed() && (r.made() || p.worktree(r.task.id).exists()) {
                 p.clean_up(i).await;
             }
         }
@@ -1400,23 +1408,27 @@ impl Project {
     async fn start_task(&mut self, i: usize) -> Result<()> {
         let id = self.workers[i].record.task.id;
         let path = self.worktree(id);
-        if !path.exists() {
-            let base = self.repo.head().await?;
+        if !path.exists() || !self.workers[i].record.made() {
+            let head = self.repo.head().await?;
             let parent = path.parent().context("no parent folder")?;
             std::fs::create_dir_all(parent)?;
-            let branch = self.workers[i].record.task.branch.clone();
-            // Lost worktree: what was committed is still on the branch.
-            let from = self.workers[i].record.commit.clone();
-            if from.is_some() {
-                self.repo.remove_worktree(&path, &branch).await?;
-            }
-            let git_dir =
-                self.repo.add_worktree(&path, &branch, from.as_deref().unwrap_or(&base)).await?;
-            let r = &mut self.workers[i].record;
-            r.git_dir = git_dir;
-            if from.is_none() {
-                r.base = base;
-            }
+            // The folder was deleted, or sippy was killed while it made it.
+            self.repo.remove_worktree(&path).await?;
+            let r = &self.workers[i].record;
+            let branch = r.task.branch.clone();
+            let from = if let Some(c) = &r.commit {
+                // What was committed is still there.
+                self.repo.delete_branch(&branch).await?;
+                c.clone()
+            } else {
+                self.repo.delete_branch_at(&branch, &r.base).await;
+                let r = &mut self.workers[i].record;
+                r.git_dir = PathBuf::new();
+                r.base.clone_from(&head);
+                self.save(i);
+                head
+            };
+            self.workers[i].record.git_dir = self.repo.add_worktree(&path, &branch, &from).await?;
             self.save(i);
         }
         let r = &mut self.workers[i].record;
@@ -1710,7 +1722,7 @@ impl Project {
         }
         let w = &self.workers[i];
         let mut line = format!("T{task} discarded");
-        if self.worktree(task).exists() {
+        if w.record.made() && self.worktree(task).exists() {
             // Nothing is really lost: git keeps the commit for some weeks.
             let r = &w.record;
             if let Some(c) = self.work(i).snapshot(&r.task.branch, &r.base, &r.task.title).await? {
@@ -1725,12 +1737,23 @@ impl Project {
     }
 
     async fn clean_up(&mut self, i: usize) {
-        let t = &self.workers[i].record.task;
-        let path = self.worktree(t.id);
-        if path.exists()
-            && let Err(e) = self.repo.remove_worktree(&path, &t.branch).await
-        {
+        let r = &self.workers[i].record;
+        let path = self.worktree(r.task.id);
+        let mut done = self.repo.remove_worktree(&path).await;
+        if done.is_ok() && r.made() {
+            done = self.repo.delete_branch(&r.task.branch).await;
+        } else if done.is_ok() {
+            self.repo.delete_branch_at(&r.task.branch, &r.base).await;
+        }
+        if let Err(e) = done {
             self.item(ItemKind::Error, format!("cannot remove {}: {e:#}", path.display()));
+            return;
+        }
+        // Noted, so that the next start does not look for it again.
+        let r = &mut self.workers[i].record;
+        r.git_dir = PathBuf::new();
+        if let Err(e) = self.shared.store.save_task(self.row.id, r) {
+            eprintln!("cannot save: {e:#}");
         }
     }
 

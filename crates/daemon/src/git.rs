@@ -104,8 +104,6 @@ impl Repo {
     /// Makes a worktree with a new branch. Returns its git folder.
     pub async fn add_worktree(&self, path: &Path, branch: &str, base: &str) -> Result<PathBuf> {
         let dir = path.to_str().context("the path is not UTF-8")?;
-        // Left over from a worktree whose folder was deleted by hand.
-        self.run(&["worktree", "prune"]).await?;
         self.run(&["worktree", "add", "-q", "-b", branch, "--", dir, base]).await?;
         let git_dir = Self::main(path).run(&["rev-parse", "--absolute-git-dir"]).await?;
         Ok(git_dir.into())
@@ -204,12 +202,28 @@ impl Repo {
         self.run(&["merge-base", "--is-ancestor", commit, "HEAD"]).await.is_ok()
     }
 
-    pub async fn remove_worktree(&self, path: &Path, branch: &str) -> Result<()> {
+    /// Also one that was only half made, or whose folder was deleted by hand.
+    pub async fn remove_worktree(&self, path: &Path) -> Result<()> {
+        let dir = path.to_str().context("the path is not UTF-8")?;
+        // The second --force is for the lock that git holds while it makes one.
+        let removed = self.run(&["worktree", "remove", "--force", "--force", "--", dir]).await;
         if path.exists() {
-            let dir = path.to_str().context("the path is not UTF-8")?;
-            self.run(&["worktree", "remove", "--force", "--", dir]).await?;
+            let Err(why) = removed else { bail!("{dir} is still there") };
+            std::fs::remove_dir_all(path).with_context(|| format!("{why:#}"))?;
         }
         self.run(&["worktree", "prune"]).await?;
+        Ok(())
+    }
+
+    /// Only if it is still at `commit`, so that no work gets lost.
+    pub async fn delete_branch_at(&self, branch: &str, commit: &str) {
+        // To git an empty text means: whatever it is at.
+        if !commit.is_empty() {
+            let _ = self.run(&["update-ref", "-d", &format!("refs/heads/{branch}"), commit]).await;
+        }
+    }
+
+    pub async fn delete_branch(&self, branch: &str) -> Result<()> {
         if self.run(&["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).await.is_ok()
         {
             self.run(&["branch", "-q", "-D", "--", branch]).await?;
