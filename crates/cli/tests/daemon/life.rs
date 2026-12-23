@@ -137,9 +137,10 @@ fn killed_at(w: &mut World, at: &str, act: impl FnOnce(&mut World)) {
 /// Nothing of a finished task stays in the repository.
 fn nothing_left(w: &World) {
     wait_for("a branch or a worktree is left", || {
-        w.git(&["branch", "--list", "sippy/*"]).is_empty()
-            && w.git(&["worktree", "list"]).lines().count() == 1
-            && !w.worktree(1).exists()
+        // In this order: git fails when a worktree goes while it lists the branches.
+        !w.worktree(1).exists()
+            && !w.repo().join(".git/worktrees/t1").exists()
+            && w.git(&["for-each-ref", "refs/heads/sippy"]).is_empty()
     });
 }
 
@@ -213,4 +214,45 @@ fn a_branch_that_is_not_ours_stays() {
     c.send(Request::Discard { task: 1 });
     c.until(|r| matches!(r, Reply::Item(i) if i.text.contains("T1 discarded")));
     assert_eq!(w.git(&["log", "-1", "--format=%s", "sippy/t1-change-a-file"]), "mine");
+}
+
+#[test]
+fn a_worker_that_never_started_still_gets_its_task() {
+    let mut w = World::new("");
+    w.kill();
+    let broken = w.dir.join("broken");
+    fs::write(&broken, "").unwrap();
+    let agent = w.dir.join("agent");
+    let mut c = Command::new("install");
+    c.args(["-m755", "/dev/stdin"]).arg(&agent).stdin(Stdio::piped());
+    let mut c = c.spawn().unwrap();
+    // Only workers cannot start; they run in a worktree.
+    let text = format!(
+        "#!/bin/sh\nif [ -e '{}' ] && [ -f .git ]; then echo 'no memory' >&2; exit 1; fi\nexec '{}' \"$@\"\n",
+        broken.display(),
+        sippy().parent().unwrap().join("examples/fake_agent").display()
+    );
+    c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    assert!(c.wait().unwrap().success());
+    w.daemon = Some(w.command().env("SIPPY_CLAUDE", &agent).arg("daemon").spawn().unwrap());
+    let mut c = w.trusted();
+    let args = json!({"title": "Change a file", "prompt": "write b.txt x"});
+    c.say(&format!("call task_create {args}"));
+    c.task(1, TaskState::Paused);
+    fs::remove_file(&broken).unwrap();
+    c.send(Request::TaskResume { task: 1 });
+    assert_eq!(c.task(1, TaskState::Ready).added, 1);
+}
+
+#[test]
+fn nothing_said_while_the_old_process_ends_is_lost() {
+    let w = World::new("");
+    let mut c = w.trusted();
+    c.say("linger");
+    c.idle();
+    c.send(Request::Hold { task: None });
+    c.say("echo one");
+    c.say("echo two");
+    let text = c.answer();
+    assert!(text.contains("one") && text.contains("two"), "{text}");
 }

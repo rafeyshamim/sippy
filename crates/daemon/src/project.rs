@@ -751,6 +751,7 @@ impl Project {
             Some(l) if !l.stopping => l.say(text),
             // The old process is on its way out. It must not share the session with a new
             // one, so the text waits for its end.
+            Some(l) if self.brain_busy => l.prompt += &format!("\n\n{text}"),
             Some(l) => l.prompt = text,
             None => {
                 let live = self.start(Who::Brain, self.row.brain.clone(), text)?;
@@ -788,7 +789,9 @@ impl Project {
                     }
                     Who::Task(t) => {
                         if let Ok(i) = self.index(t) {
-                            self.workers[i].record.session = Some(session_id);
+                            let r = &mut self.workers[i].record;
+                            r.session = Some(session_id);
+                            r.next = None;
                             self.save(i);
                         }
                     }
@@ -1432,8 +1435,12 @@ impl Project {
             self.save(i);
         }
         let r = &mut self.workers[i].record;
-        let prompt = r.next.take().unwrap_or_else(|| "Continue with your task.".into());
         let resume = r.session.clone();
+        // Kept until the agent is there: it may end before it has read a word.
+        let prompt = r.next.clone().unwrap_or_else(|| match resume {
+            Some(_) => "Continue with your task.".into(),
+            None => r.prompt.clone(),
+        });
         self.workers[i].question = false;
         let live = self.start(Who::Task(id), resume, prompt)?;
         self.workers[i].live = Some(live);
