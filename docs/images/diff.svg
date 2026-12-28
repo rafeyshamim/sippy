@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1070 636" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14">
+<title>The changes of a task</title>
+<rect width="100%" height="100%" rx="8" fill="#111318"/>
+<text x="14.0" y="28" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭</text>
+<text x="30.8" y="28" fill="#7f7f7f" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">T1 diff</text>
+<text x="98.0" y="28" fill="#7f7f7f" textLength="957.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮</text>
+<text x="14.0" y="47" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="47" fill="#c8ccd4" textLength="243.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">src/main.rs | 12 +++++++++++-</text>
+<text x="1047.2" y="47" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="66" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="66" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 file changed, 11 insertions(+), 1 deletion(-)</text>
+<text x="1047.2" y="66" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="85" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="1047.2" y="85" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="104" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="104" fill="#c8ccd4" textLength="319.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">diff --git a/src/main.rs b/src/main.rs</text>
+<text x="1047.2" y="104" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="123" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="123" fill="#c8ccd4" textLength="243.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">index c9a8c90..92f144c 100644</text>
+<text x="1047.2" y="123" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="142" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="142" fill="#c8ccd4" textLength="142.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">--- a/src/main.rs</text>
+<text x="1047.2" y="142" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="161" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="161" fill="#c8ccd4" textLength="142.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">+++ b/src/main.rs</text>
+<text x="1047.2" y="161" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="180" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="180" fill="#00cdcd" textLength="529.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">@@ -2,11 +2,21 @@ fn line(city: &amp;str, degrees: i32) -&gt; String {</text>
+<text x="1047.2" y="180" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="199" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="64.4" y="199" fill="#c8ccd4" textLength="260.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">format!(&quot;{city}: {degrees} °C&quot;)</text>
+<text x="1047.2" y="199" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="218" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="218" fill="#c8ccd4" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">}</text>
+<text x="1047.2" y="218" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="237" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="1047.2" y="237" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="256" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="256" fill="#00cd00" textLength="386.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+fn json(city: &amp;str, degrees: i32) -&gt; String {</text>
+<text x="1047.2" y="256" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="275" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="275" fill="#00cd00" textLength="487.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+    format!(r#&quot;{{&quot;city&quot;:&quot;{city}&quot;,&quot;degrees&quot;:{degrees}}}&quot;#)</text>
+<text x="1047.2" y="275" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="294" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="294" fill="#00cd00" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+}</text>
+<text x="1047.2" y="294" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="313" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="313" fill="#00cd00" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+</text>
+<text x="1047.2" y="313" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="332" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="332" fill="#c8ccd4" textLength="92.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">fn main() {</text>
+<text x="1047.2" y="332" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="351" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="351" fill="#cd0000" textLength="336.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">-    println!(&quot;{}&quot;, line(&quot;Jaipur&quot;, 24));</text>
+<text x="1047.2" y="351" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="370" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="370" fill="#00cd00" textLength="688.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+    let show = if std::env::args().any(|a| a == &quot;--json&quot;) { json } else { line };</text>
+<text x="1047.2" y="370" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="389" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="389" fill="#00cd00" textLength="336.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+    println!(&quot;{}&quot;, show(&quot;Jaipur&quot;, 24));</text>
+<text x="1047.2" y="389" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="408" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="408" fill="#c8ccd4" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">}</text>
+<text x="1047.2" y="408" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="427" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="1047.2" y="427" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="446" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="446" fill="#c8ccd4" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">#[test]</text>
+<text x="1047.2" y="446" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="465" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="465" fill="#c8ccd4" textLength="126.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">fn one_line() {</text>
+<text x="1047.2" y="465" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="484" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="64.4" y="484" fill="#c8ccd4" textLength="403.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">assert_eq!(line(&quot;Jaipur&quot;, 24), &quot;Jaipur: 24 °C&quot;);</text>
+<text x="1047.2" y="484" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="503" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="30.8" y="503" fill="#c8ccd4" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">}</text>
+<text x="1047.2" y="503" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="522" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="522" fill="#00cd00" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+</text>
+<text x="1047.2" y="522" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="541" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="541" fill="#00cd00" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+#[test]</text>
+<text x="1047.2" y="541" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="560" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="560" fill="#00cd00" textLength="193.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+fn one_json_object() {</text>
+<text x="1047.2" y="560" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="579" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="579" fill="#00cd00" textLength="613.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+    assert_eq!(json(&quot;Jaipur&quot;, 24), r#&quot;{&quot;city&quot;:&quot;Jaipur&quot;,&quot;degrees&quot;:24}&quot;#);</text>
+<text x="1047.2" y="579" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="598" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="598" fill="#00cd00" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+}</text>
+<text x="1047.2" y="598" fill="#7f7f7f" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="14.0" y="617" fill="#7f7f7f" textLength="1041.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╰ Up/Down · Space · Esc closes ────────────────────────────────────────────────────────────────────────────────────────────╯</text>
+</svg>

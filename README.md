@@ -1,29 +1,66 @@
 # sippy
 
-A local orchestration agent for the terminal. You talk to sippy; it splits the work,
-runs Claude Code, Codex and Antigravity sessions in the background, checks the results
-and reports back.
+**Tell it what you want changed. It lets Claude Code do the work in the background, runs your
+checks, and merges only when you say yes.** A terminal program for Linux, written in Rust.
 
-**Status: phase 1 of 5.** The terminal interface, the daemon, the orchestrator, one Claude worker, the
-phone page and the autostart are there. A whole task with the real Claude Code (worker, checks,
-merge) works. Codex and Antigravity only work through `sippy run`;
-the orchestrator does not use them yet.
+[![CI](https://github.com/rafeyshamim/sippy/actions/workflows/ci.yml/badge.svg)](https://github.com/rafeyshamim/sippy/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- How to use it: [`docs/using.md`](docs/using.md)
-- How it works inside: [`docs/design.md`](docs/design.md)
-- How the agents are connected, and what is still unproven: [`docs/agents.md`](docs/agents.md)
+![sippy after a finished task: the talk on the left, the project and the agent on the right](docs/images/task.svg)
 
-## Try it
+- **Your branch stays yours.** Each task runs in its own copy of the repository. Uncommitted files
+  are never touched.
+- **"Done" is not enough.** sippy runs your tests itself, in a sandbox without network. A failed
+  check goes back to the worker, at most twice.
+- **You see the change first:** `Ctrl+T` opens the tasks, `d` the diff, `m` merges.
+- **Close it, the work goes on.** Later, look at it from the terminal or from your phone.
+- **Small when idle:** nothing is asked and no quota is used while no task runs.
 
-Linux only. Needs `git`, `claude` and `bwrap`; `socat` lets workers run commands without asking.
+<details>
+<summary>The diff of the task above</summary>
 
+![The changes of the task, with added and removed lines](docs/images/diff.svg)
+</details>
+
+The pictures show the real program with an imitated agent.
+
+## Status
+
+Early: phase 1 of 5. Expect changes.
+
+| | |
+|---|---|
+| Talk, tasks, checks and merge with Claude Code | works, tried with the real one (2.1.355) |
+| Phone page, alerts, start at login | there, covered by tests with imitated agents |
+| Codex and Antigravity | only as `sippy run`, one agent at a time; not as workers yet |
+| macOS, Windows | no |
+
+What is proven and what is not: [`docs/agents.md`](docs/agents.md).
+
+## Install
+
+You need Linux, `git`, `bwrap` (package `bubblewrap`), [Claude Code](https://code.claude.com/docs)
+with a login, and Rust 1.89 or newer. `socat` lets workers run commands without asking.
+
+```sh
+cargo install --locked --git https://github.com/rafeyshamim/sippy sippy
+sippy doctor     # checks what is there; uses no quota
 ```
-cargo build --release
-target/release/sippy doctor     # checks what is there; uses no quota
-target/release/sippy            # in a git repository; uses your Claude plan
+
+There are no ready-made downloads yet.
+
+## Use
+
+```sh
+cd your-project      # a git repository
+sippy                # uses your Claude plan
 ```
 
-To install it for your user: `install -m755 target/release/sippy ~/.local/bin/`
+The first time, sippy asks whether you trust the project and shows the checks it would run. Then
+write what you want: a question is answered directly, a change becomes a task.
+
+Everything else, with all settings: [`docs/using.md`](docs/using.md). How it works inside:
+[`docs/design.md`](docs/design.md).
 
 ## From a phone, alerts, and at login
 
@@ -50,3 +87,9 @@ The page answers only on private networks and Tailscale. Details: [`docs/using.m
 ## Tests
 
 `cargo test --workspace` starts real processes but only imitated agents: no network, no quota.
+
+## License
+
+[MIT](LICENSE). sippy is not a product of Anthropic, OpenAI or Google. More from me:
+[riff](https://github.com/rafeyshamim/riff), Apple Music in the terminal, and
+[codeblue](https://github.com/rafeyshamim/codeblue), server alerts by email.
