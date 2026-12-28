@@ -277,7 +277,8 @@ impl Fake {
                 self.tool("ls -la");
                 self.text("done");
             }
-            "ask" => match self.permission(rest).await {
+            // "boxed" stays in Claude's sandbox, "ask" wants to leave it.
+            "ask" | "boxed" => match self.permission(rest, word == "boxed").await {
                 Some(a) => self.text(&a),
                 None => return End::Cancelled,
             },
@@ -461,9 +462,10 @@ impl Fake {
         }
     }
 
-    async fn permission(&mut self, cmd: &str) -> Option<String> {
+    async fn permission(&mut self, cmd: &str, boxed: bool) -> Option<String> {
         if self.kind == Kind::Claude {
-            let ask = ask_mcp(self.arg("--mcp-config"), self.arg("--permission-prompt-tool"), cmd);
+            let tool = self.arg("--permission-prompt-tool");
+            let ask = ask_mcp(self.arg("--mcp-config"), tool, cmd, boxed);
             return tokio::select! {
                 _ = self.stopped() => None,
                 a = ask => Some(a),
@@ -497,11 +499,14 @@ impl Fake {
 }
 
 /// What Claude Code does with `--permission-prompt-tool`: start the MCP server, call it.
-async fn ask_mcp(config: Option<String>, tool: Option<String>, cmd: &str) -> String {
+async fn ask_mcp(config: Option<String>, tool: Option<String>, cmd: &str, boxed: bool) -> String {
     if config.is_none() {
         return "denied: nobody to ask".into();
     }
-    let args = json!({"tool_name": "Bash", "input": {"command": cmd}, "tool_use_id": "x"});
+    let mut args = json!({"tool_name": "Bash", "input": {"command": cmd}, "tool_use_id": "x"});
+    if !boxed {
+        args["input"]["dangerouslyDisableSandbox"] = json!(true);
+    }
     let answer = call_mcp(config, &tool.unwrap(), args).await;
     let d: Value = serde_json::from_str(&answer).unwrap();
     if d["behavior"] == "allow" {

@@ -167,6 +167,8 @@ fn command_for(spec: &Spec, bridge: Option<&Registration>) -> Result<tokio::proc
                 settings["sandbox"] = json!({
                     "enabled": true,
                     "autoAllowBashIfSandboxed": true,
+                    // Otherwise commands would run without it when it cannot start.
+                    "failIfUnavailable": true,
                     "filesystem": {"allowWrite": spec.writable, "denyRead": spec.secret},
                 });
             }

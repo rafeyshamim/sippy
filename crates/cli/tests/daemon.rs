@@ -90,6 +90,7 @@ impl World {
     }
 
     fn put(&self, file: &str, text: &str) {
+        fs::create_dir_all(self.repo().join(file).parent().unwrap()).unwrap();
         fs::write(self.repo().join(file), text).unwrap();
     }
 
@@ -110,6 +111,7 @@ impl World {
             ("XDG_CACHE_HOME", "cache"),
             ("XDG_CONFIG_HOME", "config"),
             ("FAKE_STATE", "state"),
+            ("CLAUDE_CONFIG_DIR", "claude"),
         ] {
             c.env(var, self.dir.join(d));
         }
@@ -436,6 +438,34 @@ fn questions_reach_the_user() {
         log.lines().filter(|l| l.starts_with("allowed") || l.starts_with("denied")).collect();
     assert_eq!(answers.len(), 6, "{log}");
     assert!(answers[1] == "denied: keep it" && answers[4].contains("root"), "{answers:?}");
+}
+
+#[test]
+fn only_leaving_the_sandbox_is_asked() {
+    let w = World::new("");
+    let mut c = w.trusted();
+    let boxed = "boxed R=$(id) ; boxed rm -r x ; boxed sudo ls";
+    c.create(&format!("script {boxed} ; ask rm y"));
+    let a = c.approval();
+    assert!(a.detail == "rm y" && a.who == "T1", "{a:?}");
+    c.decide(&a, true, false, "");
+    c.task(1, TaskState::Done);
+    let log = c.log(1);
+    assert!(log.contains("allowed in the sandbox: R=$(id)"), "{log}");
+    assert!(log.contains("denied: sippy's sessions never run commands as root"), "{log}");
+
+    // Settings that let commands out bring the questions back, also in a running session.
+    w.put(".claude/settings.json", r#"{"sandbox": {"excludedCommands": ["rm *"]}}"#);
+    c.create("boxed rm -r x");
+    let a = c.approval();
+    assert_eq!(a.detail, "rm -r x");
+    c.decide(&a, false, false, "");
+    c.task(2, TaskState::Done);
+
+    // The orchestrator has no sandbox.
+    fs::remove_file(w.repo().join(".claude/settings.json")).unwrap();
+    c.say("boxed ls");
+    assert_eq!(c.approval().who, "sippy");
 }
 
 #[test]

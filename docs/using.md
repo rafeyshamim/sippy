@@ -16,6 +16,9 @@ Then write what you want, as in Claude Code.
 - Nothing reaches your branch without your yes. Uncommitted files are never touched.
 - Closing sippy does not stop the work. `sippy stop` does; tasks can go on later with `r`.
 
+A worker's commands run in Claude Code's sandbox: they can only write to its copy of the repository
+and the build folder, and have no internet. sippy asks you when a command wants to leave the sandbox.
+
 Questions are answered with a line (`y`, `a`, `n` or `n` with a reason) and Enter, never with one
 key, because a question can appear while you are typing something else.
 

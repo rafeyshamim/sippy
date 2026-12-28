@@ -58,8 +58,11 @@ orchestrator reads the code and calls `task_create`, the worker changes files in
 permission question reaches the agent word for word. Stopping, going on after stopping, and
 `--resume` after a restart of the daemon work.
 
+On 29 December 2026 with Claude Code 2.1.358: a real fix in another Rust project, from the talk to the
+merge. Commands that Claude Code asks about although they stay in its sandbox run without a question;
+from there, writing to the home folder, reading sippy's secrets and a web request all failed.
+
 **Still to try. This uses a little quota, so it needs a yes first:**
 
-1. Claude's sandbox still asked before one long command with several `cargo` calls. Find out why.
-2. Antigravity: a permission question, cancelling, resuming, token counts.
-3. Codex: a first turn, after `codex login`.
+1. Antigravity: a permission question, cancelling, resuming, token counts.
+2. Codex: a first turn, after `codex login`.

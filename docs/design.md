@@ -66,6 +66,13 @@ be the laptop; pair at home, not in a café. Someone with the unlocked phone and
 
 Limits: a process that detaches itself from the agent can get around the check of who connects.
 Claude's own sandbox stops that, but needs `socat`; without it sippy asks before every command.
+
+Claude Code also asks about some commands that stay in its sandbox, for example `X=1 make`, `rm` or
+what it cannot read well. sippy allows those itself: the sandbox is the wall, and it must start
+(`failIfUnavailable`). It still asks when a command wants to leave the sandbox
+(`dangerouslyDisableSandbox`), when a settings file of Claude Code has `excludedCommands` or `ask` rules
+for Bash, and when an organization manages Claude Code. Root and force-push are always refused.
+
 A user who allows a command allows everything it does.
 
 ## After a crash
