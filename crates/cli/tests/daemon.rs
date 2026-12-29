@@ -403,7 +403,7 @@ fn a_task_from_start_to_merge() {
         panic!()
     };
     assert!(body.contains("-one\n+two"), "{body}");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     c.until(|r| matches!(r, Reply::Item(i) if i.text.contains("merged into main")));
     assert_eq!(w.read("a.txt"), "two\n");
@@ -430,7 +430,7 @@ fn false_reports_do_not_count() {
     c.create(&format!("script onfix echo x ; write a.txt bad ; {}", report("all good")));
     let t = c.task(2, TaskState::Failed);
     assert!(t.checks == Some(false) && t.note.contains("after 2 corrections"), "{t:?}");
-    c.send(Request::Merge { task: 2 });
+    c.send(Request::Merge { task: 2, into: "main".into() });
     assert!(c.error().contains("not ready"));
     assert!(w.worktree(2).exists());
 }
@@ -536,7 +536,7 @@ fn a_moved_branch_is_checked_again() {
     c.task(1, TaskState::Ready);
     w.put("e.txt", "user");
     w.commit("second");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Checking);
     c.task(1, TaskState::Merged);
     assert_eq!(w.git(&["log", "--format=%s"]), "Change a file\nsecond\nfirst");
@@ -546,7 +546,7 @@ fn a_moved_branch_is_checked_again() {
     c.task(2, TaskState::Ready);
     w.put("b.txt", "user");
     w.commit("third");
-    c.send(Request::Merge { task: 2 });
+    c.send(Request::Merge { task: 2, into: "main".into() });
     let t = c.task(2, TaskState::Ready);
     assert_eq!(t.checks, Some(true));
     assert_eq!(w.git(&["log", "-1", "--format=%s"]), "third");
@@ -560,13 +560,13 @@ fn conflicts_go_back_to_the_worker() {
     c.task(1, TaskState::Ready);
     w.put("a.txt", "mine\n");
     w.commit("mine");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     let t = c.task(1, TaskState::Paused);
     assert!(t.note.contains("conflicts with main: a.txt"), "{t:?}");
     assert_eq!(w.read("a.txt"), "mine\n");
     c.send(Request::TaskResume { task: 1 });
     c.task(1, TaskState::Ready);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.read("a.txt"), "both\n");
 
@@ -575,7 +575,7 @@ fn conflicts_go_back_to_the_worker() {
     c.task(2, TaskState::Ready);
     w.put("a.txt", "again\n");
     w.commit("again");
-    c.send(Request::Merge { task: 2 });
+    c.send(Request::Merge { task: 2, into: "main".into() });
     c.task(2, TaskState::Paused);
     c.send(Request::TaskResume { task: 2 });
     let t = c.task(2, TaskState::Failed);
@@ -589,11 +589,11 @@ fn work_that_is_not_committed_is_never_touched() {
     c.create("write a.txt theirs");
     c.task(1, TaskState::Ready);
     w.put("a.txt", "draft");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     assert!(c.error().contains("a.txt"));
     assert_eq!(w.read("a.txt"), "draft");
     w.git(&["checkout", "-q", "a.txt"]);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.read("a.txt"), "theirs\n");
 }
@@ -638,7 +638,7 @@ fn random_kills_lose_no_commit_and_no_task() {
         let ready = c.hello.tasks.iter().find(|t| t.state == TaskState::Ready).map(|t| t.id);
         let paused = c.hello.tasks.iter().find(|t| t.state == TaskState::Paused).map(|t| t.id);
         match (ready, paused) {
-            (Some(task), _) => c.send(Request::Merge { task }),
+            (Some(task), _) => c.send(Request::Merge { task, into: "main".into() }),
             (_, Some(task)) => {
                 c.send(Request::TaskSay { task, text: format!("write f{task}.txt x") })
             }
@@ -758,7 +758,7 @@ fn files_of_an_agent_cannot_make_our_git_run_programs() {
     c.task(1, TaskState::Ready);
     c.send(Request::TaskSay { task: 1, text: "write a.txt three".into() });
     c.task(1, TaskState::Ready);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.read("a.txt"), "three\n");
     assert!(!mark.exists(), "a program of the agent ran");
@@ -796,7 +796,7 @@ fn changed_settings_need_a_new_yes() {
     c.create("write sippy.toml checks = []");
     let t = c.task(1, TaskState::Ready);
     assert_eq!(t.checks, Some(true));
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     c.say("echo x");
     c.until(|r| matches!(r, Reply::Welcome(w) if !w.trusted && w.checks.is_empty()));
@@ -987,7 +987,7 @@ fn a_client_that_does_not_read_harms_nobody() {
     }
     assert!(lines < 12_000, "{lines}");
     let mut bad = w.connect();
-    bad.write_all(b"{\"t\":\"merge\",\"task\":1}\n").unwrap();
+    bad.write_all(b"{\"t\":\"interrupt\"}\n").unwrap();
     let mut line = String::new();
     BufReader::new(bad).read_line(&mut line).unwrap();
     let v: Value = serde_json::from_str(&line).unwrap();

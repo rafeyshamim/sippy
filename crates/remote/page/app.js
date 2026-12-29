@@ -111,7 +111,7 @@ function apply(r) {
       $("items").replaceChildren();
       r.items.forEach(item);
       tasks = r.tasks; questions = r.approvals; partial = r.partial; busy = r.busy;
-      info = r.info; quotas = r.quotas; drawFacts();
+      info = r.info; branch = r.branch; quotas = r.quotas; drawFacts();
       if (!r.trusted) note("The project's settings changed. Open sippy on the laptop and agree first.");
       if (r.problem) note(r.problem);
       drawTasks(); drawQuestions(); drawPartial(true);
@@ -142,7 +142,7 @@ function apply(r) {
 }
 
 // One line: the branch, what is not committed, the model, the tokens, the fullest plan window.
-let info, quotas = [];
+let info, branch, quotas = [];
 function drawFacts() {
   if (!info) return; // an older daemon does not send it
   const n = info.input_tokens + info.output_tokens;
@@ -224,7 +224,11 @@ function drawTasks() {
     const checks = t.checks === true ? "checks passed" : t.checks === false ? "CHECKS FAILED" : "NOT checked";
     add("Log", () => send({ t: "log", ...n }));
     if (t.added + t.removed) add("Diff", () => send({ t: "diff", ...n }));
-    if (t.state === "ready") add("Merge", sure(`Merge T${t.id}? ${t.title}, +${t.added} −${t.removed}, ${checks}`, { t: "merge", ...n }));
+    // The branch of the moment you are asked: a yes counts for no other one.
+    if (t.state === "ready") add("Merge", () => {
+      const into = info.branch || branch;
+      sure(`Merge T${t.id} into ${into}? ${t.title}, +${t.added} −${t.removed}, ${checks}`, { t: "merge", ...n, into })();
+    });
     if (["running", "checking", "queued"].includes(t.state)) add("Stop", () => send({ t: "task_stop", ...n }));
     if (["paused", "failed"].includes(t.state)) add("Go on", () => send({ t: "task_resume", ...n }));
     if (!closed.includes(t.state)) {

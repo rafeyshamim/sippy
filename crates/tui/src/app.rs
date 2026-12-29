@@ -438,7 +438,7 @@ impl App {
                     "Merge T{task} into {branch}? {} · +{} −{} · {checks}",
                     t.title, t.added, t.removed
                 );
-                self.confirm = Some((text, Request::Merge { task }));
+                self.confirm = Some((text, Request::Merge { task, into: branch.clone() }));
             }
             _ => {
                 let text = format!("Discard T{task} and its changes? {}", t.title);

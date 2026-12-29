@@ -267,7 +267,7 @@ fn tasks_and_commands() {
     keys(&mut a, "y\n");
     keys(&mut a, "x");
     keys(&mut a, "n\n");
-    assert_eq!(a.out, [Request::Diff { task: 2 }, Request::Merge { task: 2 }]);
+    assert_eq!(a.out, [Request::Diff { task: 2 }, Request::Merge { task: 2, into: "main".into() }]);
     a.out.clear();
     keys(&mut a, "ihello\n/t 2 more work\n/log T1\n/open\n/new\n/etc/hosts is odd\n/nope\n");
     assert_eq!(
