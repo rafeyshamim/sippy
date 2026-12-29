@@ -37,6 +37,12 @@ Session ─▶ runner (process, pipes, signals) ─▶ driver (messages ⇄ even
   the account first.
 - **"Allow always" is never used.** Such rules may be kept by the agent, where they would
   outlive sippy's control. sippy will remember its own rules.
+- **Claude's sandbox asks nobody about a website** in a session like ours: the command hung until it gave
+  up. With `strictAllowlist` it is refused at once (seen live).
+- **Without internet Claude says `server_error`**, with no status. That pauses a task; it did not fail.
+- **`--bare` "will become the default for `-p`"**, says the documentation. It ignores a plan's login, so
+  sippy would stop working. A daily CI job looks for it: without a login the first message already
+  lists the tools, and with `--bare` there are only three.
 - **SIGINT ends Claude after the turn**, and the next prompt is lost with it (seen live). The
   message on stdin stops the turn and keeps the session. SIGINT is only for a second try.
 - **`rate_limit_event` (Claude) reports the plan in `unifiedWindows`**; `utilization` 0.9 means
@@ -61,6 +67,11 @@ permission question reaches the agent word for word. Stopping, going on after st
 On 29 December 2026 with Claude Code 2.1.358: a real fix in another Rust project, from the talk to the
 merge. Commands that Claude Code asks about although they stay in its sandbox run without a question;
 from there, writing to the home folder, reading sippy's secrets and a web request all failed.
+
+The same day, with the Haiku model: a small Node, a Python and a Rust project, each with a task that needs a
+new package. sippy asked, fetched it, ran the tests and merged; each commit held only the change. A
+command could not list `~/.config/gh`, could not read closed files through Python either, and could not
+write to `.git`.
 
 **Still to try. This uses a little quota, so it needs a yes first:**
 

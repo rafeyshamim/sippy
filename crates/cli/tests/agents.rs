@@ -472,6 +472,27 @@ fn the_command_line_program() {
     let (code, out, _) = run(&["doctor"], "");
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("✓ codex") && out.contains("✓ agy"), "{out}");
+    assert!(out.contains("✓ sandbox  works") && !out.contains("person@example.org"), "{out}");
+    // Every problem comes with what to do about it.
+    for f in ["no-login", "old"] {
+        std::fs::write(dir.0.join(format!("{f}.state")), "").unwrap();
+    }
+    let (code, out, _) = run(&["doctor"], "");
+    assert!(code == 1 && out.contains("→ claude auth login"), "{out}");
+    assert!(out.contains("--settings") && out.contains("→ claude update"), "{out}");
+    let bin = dir.0.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let bwrap = "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2; exit 1\n";
+    std::fs::write(bin.join("bwrap"), bwrap).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(bin.join("bwrap"), mode).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let mut c = Process::new(sippy());
+    c.arg("doctor").env("PATH", path).env("SIPPY_CLAUDE", &agent).current_dir(&dir.0);
+    let o = c.output().unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    assert!(!o.status.success() && out.contains("uid map: Permission denied"), "{out}");
+    assert!(out.contains("sandbox-troubleshooting"), "{out}");
     assert_eq!(run(&["nonsense"], "").0, 1);
     assert_eq!(run(&["--version"], "").0, 0);
 }

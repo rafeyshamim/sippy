@@ -37,6 +37,29 @@ const MAX_WAITING: usize = 256;
 const LAST_WORDS: Duration = Duration::from_millis(500);
 const STDERR_TAIL: usize = 8 * 1024;
 
+/// Every option of Claude Code that sippy uses. `sippy doctor` and a test look for them in
+/// `claude --help`.
+pub const CLAUDE_FLAGS: [&str; 18] = [
+    "--allowedTools",
+    "--append-system-prompt",
+    "--disallowedTools",
+    "--include-partial-messages",
+    "--input-format",
+    "--mcp-config",
+    "--model",
+    "--output-format",
+    "--permission-mode",
+    "--permission-prompt-tool",
+    "--permission-prompts",
+    "--resume",
+    "--session-id",
+    "--settings",
+    "--strict-mcp-config",
+    "--tools",
+    "--verbose",
+    "-p",
+];
+
 #[derive(Debug, Clone)]
 pub struct Spec {
     pub kind: AgentKind,
@@ -55,8 +78,10 @@ pub struct Spec {
     /// Folders outside `cwd` that sandboxed commands may write to.
     pub writable: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
-    /// Folders the agent must never read. Claude only.
+    /// Files and folders the agent must never read. Claude only.
     pub secret: Vec<PathBuf>,
+    /// Folders that sandboxed commands must not write to, wherever they are. Claude only.
+    pub read_only: Vec<PathBuf>,
     /// Only check that the agent answers. No session, no prompt, no usage.
     pub probe: bool,
     /// Our own program, started by Claude as `sippy mcp`.
@@ -80,6 +105,7 @@ impl Spec {
             writable: Vec::new(),
             env: Vec::new(),
             secret: Vec::new(),
+            read_only: Vec::new(),
             probe: false,
             sippy,
             grace: Duration::from_secs(3),
@@ -160,7 +186,10 @@ fn command_for(spec: &Spec, bridge: Option<&Registration>) -> Result<tokio::proc
             let mut settings = json!({});
             if !spec.secret.is_empty() {
                 // Two slashes start an absolute path in these rules.
-                let rules = spec.secret.iter().map(|d| format!("Read(/{}/**)", d.display()));
+                let rules = spec.secret.iter().map(|p| {
+                    let inside = if p.is_file() { "" } else { "/**" };
+                    format!("Read(/{}{inside})", p.display())
+                });
                 settings["permissions"] = json!({"deny": rules.collect::<Vec<_>>()});
             }
             if spec.sandbox {
@@ -169,7 +198,13 @@ fn command_for(spec: &Spec, bridge: Option<&Registration>) -> Result<tokio::proc
                     "autoAllowBashIfSandboxed": true,
                     // Otherwise commands would run without it when it cannot start.
                     "failIfUnavailable": true,
-                    "filesystem": {"allowWrite": spec.writable, "denyRead": spec.secret},
+                    "filesystem": {
+                        "allowWrite": spec.writable,
+                        "denyRead": spec.secret,
+                        "denyWrite": spec.read_only,
+                    },
+                    // Refused at once. Without this a command only hangs until it gives up.
+                    "network": {"strictAllowlist": true},
                 });
             }
             if settings != json!({}) {

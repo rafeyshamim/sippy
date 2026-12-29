@@ -20,8 +20,13 @@ mod alerts;
 mod life;
 #[path = "daemon/remote.rs"]
 mod remote;
+#[path = "daemon/setup.rs"]
+mod setup;
 
 const LIMIT: Duration = Duration::from_secs(8);
+
+/// The user's keys, in the order in which sippy names them.
+const KEYS: [&str; 3] = [".ssh/config", ".git-credentials", ".cargo/credentials.toml"];
 
 fn sippy() -> PathBuf {
     env!("CARGO_BIN_EXE_sippy").into()
@@ -30,6 +35,8 @@ fn sippy() -> PathBuf {
 /// A home folder, a repository and a daemon. All of it is gone at the end.
 struct World {
     dir: PathBuf,
+    /// Not in /tmp: that is empty in a sandbox anyway.
+    home: PathBuf,
     daemon: Option<Child>,
 }
 
@@ -48,7 +55,12 @@ impl World {
             fs::create_dir_all(dir.join(d)).unwrap();
         }
         fs::write(dir.join("config/sippy/config.toml"), "min_free_gb = 0\n").unwrap();
-        let mut w = Self { dir, daemon: None };
+        let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(dir.file_name().unwrap());
+        for f in KEYS.iter().chain(&["notes.txt", ".npmrc", ".cargo/config.toml"]) {
+            fs::create_dir_all(home.join(f).parent().unwrap()).unwrap();
+            fs::write(home.join(f), "# x\n").unwrap();
+        }
+        let mut w = Self { dir, home, daemon: None };
         w.git(&["init", "-q", "-b", "main"]);
         w.git(&["config", "user.name", "A Person"]);
         w.git(&["config", "user.email", "person@example.org"]);
@@ -115,6 +127,7 @@ impl World {
         ] {
             c.env(var, self.dir.join(d));
         }
+        c.env("HOME", &self.home).env("SOME_API_TOKEN", "x");
         c.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
         c.env("SIPPY_CLAUDE", sippy().parent().unwrap().join("examples/fake_agent"));
         c.current_dir(self.repo()).stdin(Stdio::null());
@@ -220,6 +233,7 @@ impl Drop for World {
             self.nothing_left();
         }
         let _ = fs::remove_dir_all(&self.dir);
+        let _ = fs::remove_dir_all(&self.home);
     }
 }
 
@@ -357,12 +371,11 @@ fn the_brain_cannot_write_and_gets_only_our_server() {
     assert!(!args.contains("dangerously"));
     // The keys for phones and for alerts are closed to it, for reading files and for commands.
     let [a, b] = ["remote", "alerts"].map(|d| format!("{}/data/sippy/{d}", w.dir.display()));
-    let rules = [
-        format!(r#""deny":["Read(/{a}/**)","Read(/{b}/**)"]"#),
-        format!(r#""denyRead":["{a}","{b}"]"#),
-    ];
-    assert!(args.contains(&rules[0]), "{args}");
-    assert!(args.contains(&rules[1]) || !args.contains("sandbox"), "{args}");
+    let h = w.home.display();
+    let rules = format!(
+        r#""deny":["Read(/{a}/**)","Read(/{b}/**)","Read(/{h}/.ssh/**)","Read(/{h}/.git-credentials)","Read(/{h}/.cargo/credentials.toml)"]"#
+    );
+    assert!(args.contains(&rules), "{rules}: {args}");
 }
 
 #[test]

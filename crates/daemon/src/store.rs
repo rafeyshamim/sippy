@@ -6,7 +6,13 @@ use rusqlite::{Connection, params};
 use sippy_core::proto::{Item, ItemKind};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
+/// Raised with every step in [`STEPS`].
 const VERSION: i64 = 1;
+
+/// What brings a database one version further; the first one leads from version 1 to 2. A
+/// published step is never changed. New databases get [`SCHEMA`], which is always the latest.
+/// Fields inside the JSON of a task need no step: they have a default.
+const STEPS: [&str; VERSION as usize - 1] = [];
 
 const SCHEMA: &str = "
 CREATE TABLE project(id INTEGER PRIMARY KEY, root TEXT NOT NULL UNIQUE, trusted TEXT,
@@ -33,6 +39,38 @@ pub struct ProjectRow {
     pub brain: Option<String>,
 }
 
+/// Brings the database to the latest version; an old one is copied first. All or nothing.
+fn upgrade(db: &Connection, file: &Path, schema: &str, steps: &[&str]) -> Result<()> {
+    let latest = steps.len() as i64 + 1;
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    ensure!(
+        version <= latest,
+        "the database was written by a newer sippy; install that one again. Nothing was changed"
+    );
+    if version == latest {
+        return Ok(());
+    }
+    let sql = if version == 0 {
+        schema.to_owned()
+    } else {
+        let copy = file.with_extension(format!("v{version}.db"));
+        // Left by an attempt that failed; the database is still the same.
+        let _ = fs::remove_file(&copy);
+        let name = copy.to_str().context("the path is not UTF-8")?;
+        // Unlike a copy of the file this has everything, also what is only in the journal.
+        db.execute("VACUUM INTO ?1", [name])
+            .with_context(|| format!("cannot copy the database to {name} before the update"))?;
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
+        steps[version as usize - 1..].join(";\n")
+    };
+    let all = format!("BEGIN;{sql};PRAGMA user_version={latest};COMMIT;");
+    if let Err(e) = db.execute_batch(&all) {
+        let _ = db.execute_batch("ROLLBACK");
+        return Err(e).context("cannot update the database; it is as it was before");
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(file: &Path) -> Result<Self> {
         let db =
@@ -41,11 +79,7 @@ impl Store {
         db.pragma_update(None, "journal_mode", "WAL")?;
         // Safe against a crash of sippy; a power cut may lose the last moments.
         db.pragma_update(None, "synchronous", "NORMAL")?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        ensure!(version <= VERSION, "the database was written by a newer sippy");
-        if version == 0 {
-            db.execute_batch(&format!("BEGIN;{SCHEMA};PRAGMA user_version={VERSION};COMMIT;"))?;
-        }
+        upgrade(&db, file, SCHEMA, &STEPS)?;
         Ok(Self(db))
     }
 
@@ -157,4 +191,42 @@ fn proc_mark(pid: u32) -> Option<String> {
     // The name in parentheses may hold anything, so count from its end.
     let start = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?;
     Some(format!("{} {start}", boot.trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_database_is_copied_and_brought_forward() {
+        let dir = std::env::temp_dir().join(format!("sippy-store-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sippy.db");
+        let row = |db: &Connection| -> (i64, String) {
+            let version = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            (version, db.query_row("SELECT root FROM project", [], |r| r.get(0)).unwrap())
+        };
+        let store = Store::open(&file).unwrap();
+        store.project("/a").unwrap();
+        let db = store.0;
+        // A step that fails halfway changes nothing.
+        let steps = ["ALTER TABLE project ADD x INTEGER; ALTER TABLE nothing ADD y INTEGER"];
+        let e = upgrade(&db, &file, SCHEMA, &steps).unwrap_err();
+        assert!(e.to_string().contains("as it was before"), "{e:#}");
+        assert_eq!(row(&db), (1, "/a".into()));
+        assert!(db.prepare("SELECT x FROM project").is_err());
+        // Two versions at once.
+        let steps = ["ALTER TABLE project ADD x INTEGER", "ALTER TABLE project ADD y INTEGER"];
+        upgrade(&db, &file, SCHEMA, &steps).unwrap();
+        assert_eq!(row(&db), (3, "/a".into()));
+        assert!(db.prepare("SELECT x, y FROM project").is_ok());
+        let copy = dir.join("sippy.v1.db");
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(row(&Connection::open(&copy).unwrap()), (1, "/a".into()));
+        // This sippy is older than the database now.
+        drop(db);
+        let e = Store::open(&file).err().unwrap();
+        assert!(e.to_string().contains("newer sippy"), "{e:#}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

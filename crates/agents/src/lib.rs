@@ -16,5 +16,5 @@ mod session;
 
 pub use driver::Driver;
 pub use lines::{Line, next_line};
-pub use session::{Role, Session, Spec, driver_for, spawn};
+pub use session::{CLAUDE_FLAGS, Role, Session, Spec, driver_for, spawn};
 pub use sippy_core::*;

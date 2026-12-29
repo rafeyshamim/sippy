@@ -36,7 +36,7 @@ use tokio::{
     time::Instant,
 };
 
-pub use check::found;
+pub use check::{found, works as sandbox_works};
 pub use paths::{Paths, private_dir};
 
 const MAX_REQUEST: usize = 4 * 1024 * 1024;

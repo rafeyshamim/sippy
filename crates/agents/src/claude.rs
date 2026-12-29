@@ -97,6 +97,10 @@ impl Claude {
                 (Some("authentication_failed" | "oauth_org_not_allowed"), _) | (_, Some(401)) => {
                     FailKind::Login
                 }
+                // Without internet it is `server_error`, too, and without a status.
+                (Some("server_error" | "overloaded"), _) | (_, Some(500..)) => {
+                    FailKind::Unreachable
+                }
                 _ => FailKind::Other,
             };
             let message = owned(msg, "result")
@@ -298,6 +302,20 @@ mod tests {
             json!({"type":"result","subtype":"success","is_error":true,"result":"limit"}),
         );
         assert_eq!(outcome(&out), &failed(FailKind::Quota, "limit"));
+    }
+
+    #[test]
+    fn no_internet_is_not_the_fault_of_the_task() {
+        let mut d = Claude::default();
+        sent(&mut d, "x");
+        // What Claude Code 2.1.358 says with the network cut off.
+        run(&mut d, json!({"type":"assistant","error":"server_error","message":{"content":[]}}));
+        let text = "API Error: Can't reach the API server";
+        let out = run(
+            &mut d,
+            json!({"type":"result","subtype":"success","is_error":true,"api_error_status":null,"result":text}),
+        );
+        assert_eq!(outcome(&out), &failed(FailKind::Unreachable, text));
     }
 
     #[test]
