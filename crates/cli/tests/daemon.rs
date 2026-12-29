@@ -594,9 +594,11 @@ fn work_that_is_not_committed_is_never_touched() {
 fn a_killed_daemon_loses_nothing() {
     let mut w = World::new("checks = ['test -e b.txt']");
     let mut c = w.trusted();
-    c.create("script write b.txt x ; sh sleep 300");
+    c.create("script write b.txt x ; echo wrote it ; sh sleep 300");
+    // Not only the file: until sippy knows that the worker heard its task, it would give it
+    // the whole task again.
     let end = Instant::now() + LIMIT;
-    while !w.worktree(1).join("b.txt").exists() {
+    while !c.log(1).lines().any(|l| l == "wrote it") {
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(5));
     }
