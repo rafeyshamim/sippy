@@ -124,6 +124,9 @@ pub struct Welcome {
     /// Commands workers may run without asking.
     pub allow: Vec<String>,
     pub check_network: bool,
+    /// Commands that bring the project's packages, with network.
+    #[serde(default)]
+    pub setup: Vec<String>,
     /// A mistake in the project's settings that must be corrected first.
     pub problem: Option<String>,
     pub items: Vec<Item>,

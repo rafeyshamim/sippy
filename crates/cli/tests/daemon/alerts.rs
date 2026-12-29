@@ -462,9 +462,13 @@ fn agents_and_checks_cannot_reach_the_secrets() {
     assert_eq!(t.checks, Some(true), "{t:?}");
     // The brain's rules are tested with the ones for phones.
     let log = c.log(1);
-    assert!(log.contains(&format!("\"Read(/{dir}/**)\"]")), "{log}");
-    let closed = format!("remote\",\"{dir}\"]");
-    assert!(log.contains(&closed) || !log.contains("sandbox\""), "{log}");
+    assert!(log.contains(&format!("\"Read(/{dir}/**)\",")), "{log}");
+    let (h, git) = (w.home.display(), w.repo().join(".git"));
+    let closed = format!(
+        r#"remote","{dir}","{h}/.ssh","{h}/.git-credentials","{h}/.cargo/credentials.toml"],"denyWrite":["{}"]"#,
+        git.display()
+    );
+    assert!(log.contains(&closed) || !log.contains("sandbox\""), "{closed}: {log}");
 }
 
 /// A program in a terminal of its own.

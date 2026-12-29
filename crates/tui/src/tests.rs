@@ -16,6 +16,7 @@ fn hello() -> Welcome {
         checks: vec!["cargo test".into()],
         allow: vec![],
         check_network: false,
+        setup: vec!["cargo fetch".into()],
         problem: None,
         items: vec![],
         tasks: vec![],

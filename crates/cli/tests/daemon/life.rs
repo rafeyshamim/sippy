@@ -256,3 +256,112 @@ fn nothing_said_while_the_old_process_ends_is_lost() {
     let text = c.answer();
     assert!(text.contains("one") && text.contains("two"), "{text}");
 }
+
+#[test]
+fn a_limit_or_no_internet_in_the_middle_only_pauses() {
+    let w = World::new("checks = ['test -f b.txt']");
+    let mut c = w.trusted();
+    for (task, word, note) in [(1, "limit", "limit"), (2, "offline", "can be reached")] {
+        c.create(&format!("script write b.txt {word} ; {word}"));
+        let t = c.task(task, TaskState::Paused);
+        assert!(t.note.contains(note) && t.note.contains("r continues"), "{t:?}");
+        assert_eq!(fs::read_to_string(w.worktree(task).join("b.txt")).unwrap().trim(), word);
+        c.send(Request::TaskResume { task });
+        assert_eq!(c.task(task, TaskState::Ready).checks, Some(true));
+    }
+}
+
+#[test]
+fn a_sleeping_laptop_costs_nothing() {
+    let w = World::new("checks = ['sleep 0.3; test -f b.txt']");
+    let mut c = w.trusted();
+    c.create("script sh sleep 0.3 ; write b.txt x");
+    c.task(1, TaskState::Running);
+    let all = |signal: &str| {
+        for p in w.processes() {
+            // One may just have ended.
+            let _ =
+                Command::new("kill").args([signal, &p.to_string()]).stderr(Stdio::null()).status();
+        }
+    };
+    for state in [TaskState::Checking, TaskState::Ready] {
+        all("-STOP");
+        std::thread::sleep(Duration::from_millis(600));
+        all("-CONT");
+        c.task(1, state);
+    }
+}
+
+#[test]
+fn a_full_disk_loses_nothing_and_is_told() {
+    let mut w = World::new("");
+    w.kill();
+    let data = w.dir.join("data");
+    fs::create_dir_all(&data).unwrap();
+    let small = |w: &World, least: &str| {
+        let config = format!("min_free_gb = 0\nmin_disk_gb = {least}\n");
+        fs::write(w.dir.join("config/sippy/config.toml"), config).unwrap();
+        let daemon = w.command();
+        // Stays one process, unlike with bwrap, so that it can be killed.
+        let mut c = Command::new("unshare");
+        c.args([
+            "-r",
+            "-m",
+            "sh",
+            "-c",
+            "mount -t tmpfs -o size=3m x \"$0\" && exec \"$1\" daemon",
+        ]);
+        c.arg(&data).arg(daemon.get_program());
+        for (k, v) in daemon.get_envs() {
+            c.env(k, v.unwrap());
+        }
+        c.current_dir(w.repo()).stdin(Stdio::null()).spawn().unwrap()
+    };
+    // With the usual limits it does not even start.
+    w.daemon = Some(small(&w, "1"));
+    let mut c = w.trusted();
+    c.create("write b.txt x");
+    // The note may have come before the answer.
+    wait_for("no word about the disk", || {
+        w.client().hello.tasks[0].note.contains("free on the disk")
+    });
+    drop(c);
+    w.kill();
+    // Full in the middle of the work.
+    w.daemon = Some(small(&w, "0"));
+    let mut c = w.trusted();
+    c.create("sh head -c 9000000 /dev/zero > big; echo $?; sleep 0.2");
+    assert!(c.error().contains("Is the disk full?"));
+    let t = c.until(
+        |r| matches!(r, Reply::Task(t) if !t.state.active() && t.state != TaskState::Queued),
+    );
+    // It answers, and with room again it goes on.
+    c.send(Request::Discard { task: 1 });
+    c.until(|r| matches!(r, Reply::Task(t) if t.state == TaskState::Discarded));
+    c.create("write b.txt x");
+    c.task(2, TaskState::Ready);
+    c.send(Request::Merge { task: 2 });
+    c.task(2, TaskState::Merged);
+    assert_eq!(w.read("b.txt"), "x\n", "{t:?}");
+    w.healthy();
+}
+
+#[test]
+fn another_version_is_told_what_to_do() {
+    let mut w = World::new("");
+    let mut c = w.trusted();
+    c.create("slow");
+    c.task(1, TaskState::Running);
+    let mut s = w.connect();
+    let hello = Request::Hello { version: "99.0.0".into(), cwd: w.repo() };
+    writeln!(s, "{}", serde_json::to_string(&hello).unwrap()).unwrap();
+    let mut line = String::new();
+    BufReader::new(&s).read_line(&mut line).unwrap();
+    assert!(line.contains("sippy stop"), "{line}");
+    // The work goes on, and the stop it asks for keeps it.
+    assert_eq!(w.client().hello.tasks[0].state, TaskState::Running);
+    c.send(Request::Shutdown);
+    assert!(w.daemon.take().unwrap().wait().unwrap().success());
+    w.start();
+    assert_eq!(w.client().hello.tasks[0].state, TaskState::Paused);
+}

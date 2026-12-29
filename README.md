@@ -12,6 +12,8 @@ checks, and merges only when you say yes.** A terminal program for Linux, writte
   are never touched.
 - **"Done" is not enough.** sippy runs your tests itself, in a sandbox without network. A failed
   check goes back to the worker, at most twice.
+- **Your keys stay out of it.** Agents and checks cannot read `~/.ssh`, `~/.aws` and the like, and
+  have no internet. A new package is fetched only after your yes.
 - **You see the change first:** `Ctrl+T` opens the tasks, `d` the diff, `m` merges.
 - **Close it, the work goes on.** Later, look at it from the terminal or from your phone.
 - **Small when idle:** nothing is asked and no quota is used while no task runs.
@@ -30,7 +32,9 @@ Early: phase 1 of 5. Expect changes.
 
 | | |
 |---|---|
-| Talk, tasks, checks and merge with Claude Code | works, tried with the real one (2.1.355) |
+| Talk, tasks, checks and merge with Claude Code | works, tried with the real one (2.1.358) |
+| Rust, Node (npm) and Python (pip) projects, also with a new package | works, tried with the real one |
+| Go, pnpm, yarn, bun, uv, make | recognized, not tried with a real project yet |
 | Phone page, alerts, start at login | there, covered by tests with imitated agents |
 | Codex and Antigravity | only as `sippy run`, one agent at a time; not as workers yet |
 | macOS, Windows | no |
@@ -56,8 +60,13 @@ cd your-project      # a git repository
 sippy                # uses your Claude plan
 ```
 
-The first time, sippy asks whether you trust the project and shows the checks it would run. Then
+The first time, sippy asks whether you trust the project and shows the commands it would run. Then
 write what you want: a question is answered directly, a change becomes a task.
+
+**Only use it with repositories you trust.** The sandbox protects you from mistakes of an agent. It is
+no wall against a repository that wants to do harm: Claude Code runs there with the project's own
+hooks and settings, and [its documentation](https://code.claude.com/docs/en/sandboxing) does not call
+its sandbox a security boundary either.
 
 Everything else, with all settings: [`docs/using.md`](docs/using.md). How it works inside:
 [`docs/design.md`](docs/design.md).
@@ -86,7 +95,8 @@ The page answers only on private networks and Tailscale. Details: [`docs/using.m
 
 ## Tests
 
-`cargo test --workspace` starts real processes but only imitated agents: no network, no quota.
+`cargo test --workspace` starts real processes but only imitated agents: no network, no quota. Once a
+day CI also looks whether the newest Claude Code still has every option sippy uses.
 
 ## License
 

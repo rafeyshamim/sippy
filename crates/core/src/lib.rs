@@ -98,6 +98,8 @@ pub enum FailKind {
     Quota,
     /// The program ended in the middle of a turn.
     Died,
+    /// No internet, or the service has a problem. Passes by itself.
+    Unreachable,
     Other,
 }
 

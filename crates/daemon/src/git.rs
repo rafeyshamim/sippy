@@ -110,12 +110,23 @@ impl Repo {
     }
 
     /// Puts everything in the worktree into one commit on top of `base`, under the user's
-    /// name, whatever the agent did with git itself. `None` if nothing changed.
-    pub async fn snapshot(&self, branch: &str, base: &str, title: &str) -> Result<Option<String>> {
+    /// name, whatever the agent did with git itself. `None` if nothing changed. `without`:
+    /// files that are not part of the change.
+    pub async fn snapshot(
+        &self,
+        branch: &str,
+        base: &str,
+        title: &str,
+        without: &[String],
+    ) -> Result<Option<String>> {
         // Ends a merge but keeps the files; there may be none.
         let _ = self.run(&["merge", "--quit"]).await;
         self.run(&["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]).await?;
-        self.run(&["add", "-A", "--", ":/"]).await?;
+        let without: Vec<_> =
+            without.iter().map(|f| format!(":(top,exclude,literal){f}")).collect();
+        let mut add = vec!["add", "-A", "--", ":/"];
+        add.extend(without.iter().map(String::as_str));
+        self.run(&add).await?;
         let tree = self.run(&["write-tree"]).await?;
         if tree == self.run(&["rev-parse", &format!("{base}^{{tree}}")]).await? {
             self.run(&["update-ref", &format!("refs/heads/{branch}"), base]).await?;
@@ -200,6 +211,79 @@ impl Repo {
 
     pub async fn contains(&self, commit: &str) -> bool {
         self.run(&["merge-base", "--is-ancestor", commit, "HEAD"]).await.is_ok()
+    }
+
+    /// Keeps what the setup commands brought out of the task's changes. `fresh`: nobody else has
+    /// changed anything yet, so changes to the project's own files are theirs, too. Returns the
+    /// new files that cannot be ignored in place.
+    pub async fn settle(&self, fresh: bool) -> Result<Vec<String>> {
+        if fresh {
+            self.run(&["checkout", "-q", "-f", "--", ":/"]).await?;
+        }
+        let status = self.run(&["status", "--porcelain", "-z", "--no-renames"]).await?;
+        let mut files = Vec::new();
+        for path in status.split('\0').filter_map(|l| l.strip_prefix("?? ")) {
+            let Some(dir) = path.strip_suffix('/') else {
+                if fresh {
+                    files.push(path.to_owned());
+                }
+                continue;
+            };
+            let name = dir.rsplit('/').next().unwrap_or_default();
+            if fresh || matches!(name, "node_modules" | ".venv") {
+                let file = self.work.join(dir).join(".gitignore");
+                if !file.exists() {
+                    std::fs::write(&file, "*\n")
+                        .with_context(|| format!("cannot write {}", file.display()))?;
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    /// The files that name the packages, in all folders, new ones included.
+    pub async fn lists(&self) -> Result<Vec<String>> {
+        let names = crate::config::LISTS.map(|f| format!(":(top,glob)**/{f}"));
+        let mut args = vec!["ls-files", "-z", "-c", "-o", "--exclude-standard", "--"];
+        args.extend(names.iter().map(String::as_str));
+        let out = self.run(&args).await?;
+        let mut files: Vec<_> =
+            out.split('\0').filter(|f| !f.is_empty()).map(str::to_owned).collect();
+        files.sort();
+        files.dedup();
+        Ok(files)
+    }
+
+    /// What changed in them since `base`.
+    pub async fn lists_diff(&self, base: &str) -> Result<String> {
+        let files = self.lists().await?;
+        // Otherwise the diff leaves out new files.
+        let mut add = vec!["--literal-pathspecs", "add", "-N", "--"];
+        add.extend(files.iter().map(String::as_str));
+        if !files.is_empty() {
+            self.run(&add).await?;
+        }
+        let names = crate::config::LISTS.map(|f| format!(":(top,glob)**/{f}"));
+        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+        args.extend(["--unified=0", base, "--"]);
+        args.extend(names.iter().map(String::as_str));
+        let diff = self.run(&args).await?;
+        let mut text = String::new();
+        for l in diff.lines() {
+            if let Some(file) = l.strip_prefix("+++ b/") {
+                text += &format!("{file}\n");
+            } else if (l.starts_with('+') || l.starts_with('-'))
+                && !l.starts_with("---")
+                && !l.starts_with("+++")
+            {
+                text += &format!("  {l}\n");
+            }
+        }
+        if text.lines().count() > 60 {
+            let first: Vec<_> = text.lines().take(60).collect();
+            text = format!("{}\n  ... (more in the diff of the task)", first.join("\n"));
+        }
+        Ok(text.trim_end().to_owned())
     }
 
     /// Also one that was only half made, or whose folder was deleted by hand.

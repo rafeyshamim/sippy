@@ -67,6 +67,13 @@ fn tools(role: &str) -> Vec<Value> {
             json!({}),
         ));
         all.push(tool(
+            "setup",
+            "Brings the packages the project's own list names (package.json, Cargo.toml, ...), after you \
+             changed that list. Your commands have no internet, this has. Asks the user, so it may take long.",
+            &[],
+            json!({}),
+        ));
+        all.push(tool(
             "report",
             "Reports the result of your task. Call it once, at the very end, then stop.",
             &["status", "summary"],

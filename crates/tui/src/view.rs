@@ -515,6 +515,19 @@ fn question(app: &App, asking: &Asking, area: Rect, room: u16) -> Bottom {
                     &if h.checks.is_empty() { "  none".into() } else { list(&h.checks) },
                     text::CODE,
                 );
+                if h.checks.is_empty() {
+                    add(
+                        "sippy found no tests here, so it cannot tell whether a change works. Write `checks = [\"...\"]` into sippy.toml to change that.",
+                        fg(Color::Yellow),
+                    );
+                }
+                if !h.setup.is_empty() {
+                    add(
+                        "Before each task, with internet, but without seeing your home folder:",
+                        DIM,
+                    );
+                    add(&list(&h.setup), text::CODE);
+                }
                 if !h.allow.is_empty() {
                     add("Commands workers may run WITHOUT asking:", BOLD.fg(app.accent()));
                     add(&list(&h.allow), text::CODE);

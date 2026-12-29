@@ -12,7 +12,13 @@ sippy (terminal) --unix socket--> daemon --pipes--> claude (orchestrator, read-o
   `commit-tree`, whatever the agent did with git. Merging is a fast-forward; git itself refuses
   it when it would touch uncommitted files.
 - `check.rs`: checks run in `bwrap`: only the worktree and the build folder are writable; no
-  network, no `/run` (session bus, sippy's own socket), no key folders.
+  network, no `/run` (session bus, sippy's own socket), no key folders. The setup, which brings
+  packages, has network and therefore sees nothing of the home folder but the tools in it.
+- `config.rs`: `packages()` is a hash of the files that list packages. While it is the one a worktree
+  was set up for, nothing is fetched. The first setup runs in an untouched copy of the user's own
+  commit, so the yes to the project covers it; every later one runs what an agent has written, so it
+  is asked about.
+- `store.rs`: a newer version copies the database, then changes it in one transaction.
 - `crates/core/src/policy.rs`: what is allowed or refused without asking.
 - `crates/tui`: `app.rs` is the state and the keys, `view.rs` draws it, neither does I/O.
 
@@ -63,6 +69,9 @@ be the laptop; pair at home, not in a café. Someone with the unlocked phone and
 | Hides a program in the worktree's git settings | git runs without hooks and fsmonitor, and does not read the worktree's `.git` file |
 | Changes `sippy.toml` | The user's own copy counts, and a change needs a new yes |
 | Writes a test that does harm | Sandbox |
+| Reads keys and logins | Closed for its file tools, its commands, the checks and the setup |
+| Plants a hook in the repository's `.git` | Read-only for its commands |
+| Adds a package that does harm | The user sees the change of the list first; no home folder in the setup |
 
 Limits: a process that detaches itself from the agent can get around the check of who connects.
 Claude's own sandbox stops that, but needs `socat`; without it sippy asks before every command.
@@ -79,4 +88,7 @@ A user who allows a command allows everything it does.
 
 An agent whose daemon was killed is ended when the daemon starts again (found by process number,
 start time and boot). Running tasks become "paused" and go on with `r`. A merge that had already
-reached the branch is recognized.
+reached the branch is recognized. A setup that was cut off runs again.
+
+On a full disk no worker starts and nothing is merged. If it fills up in the middle, sippy says that it
+cannot save; the worktrees stay.

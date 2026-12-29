@@ -59,6 +59,13 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let kind = match args.first().map(String::as_str) {
         Some("--version") => return println!("fake 1.0"),
+        // Of what the real one answers, only what sippy looks at.
+        Some("auth") => {
+            let on = !state("no-login").exists();
+            return println!("{}", json!({"loggedIn": on, "email": "person@example.org"}));
+        }
+        Some("--help") if state("old").exists() => return println!("--model --resume -p"),
+        Some("--help") => return println!("{} --model", sippy_agents::CLAUDE_FLAGS.join(" ")),
         Some("-p") => Kind::Claude,
         Some("app-server") => Kind::Codex,
         Some("acp") => Kind::Agy,
@@ -231,8 +238,9 @@ impl Fake {
         match word {
             "script" => {
                 for part in rest.split(" ; ") {
-                    if let End::Cancelled = Box::pin(self.turn(part)).await {
-                        return End::Cancelled;
+                    match Box::pin(self.turn(part)).await {
+                        End::Done => {}
+                        other => return other,
                     }
                 }
             }
@@ -286,6 +294,10 @@ impl Fake {
                 None => return End::Cancelled,
                 Some(steer) => self.text(&format!("steered: {steer}")),
             },
+            "offline" => {
+                say(&json!({"type":"assistant","error":"server_error","message":{"content":[]}}));
+                return End::Failed;
+            }
             "limit" => {
                 if self.kind == Kind::Claude {
                     say(&json!({"type":"assistant","error":"rate_limit","message":{"content":[]}}));
