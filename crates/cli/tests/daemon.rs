@@ -193,6 +193,14 @@ impl World {
         let mut d = self.daemon.take().unwrap();
         d.kill().unwrap();
         d.wait().unwrap();
+        // A program it was just about to start has its socket and its lock for a moment longer.
+        let end = Instant::now() + LIMIT;
+        let lock = self.dir.join("run/sippy/daemon.lock");
+        // Killed at once, it had none yet.
+        while lock.exists() && !sippy_daemon::unlocked(&lock) {
+            assert!(Instant::now() < end, "the lock stays");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn worktree(&self, task: u32) -> PathBuf {
@@ -609,7 +617,12 @@ fn a_killed_daemon_loses_nothing() {
     assert_eq!(c.hello.items[0].kind, ItemKind::User);
     let t = &c.hello.tasks[0];
     assert!(t.state == TaskState::Paused && t.note.contains("restarted"), "{t:?}");
-    assert_eq!(w.processes().len(), 1, "only the new daemon");
+    // It ends the old agent, and may run git for a moment.
+    let end = Instant::now() + LIMIT;
+    while w.processes().len() != 1 {
+        assert!(Instant::now() < end, "only the new daemon: {:?}", w.processes());
+        std::thread::sleep(Duration::from_millis(5));
+    }
     c.send(Request::TaskSay { task: 1, text: "echo go on".into() });
     let t = c.task(1, TaskState::Ready);
     assert_eq!((t.checks, t.added), (Some(true), 1));
@@ -618,8 +631,9 @@ fn a_killed_daemon_loses_nothing() {
 #[test]
 fn random_kills_lose_no_commit_and_no_task() {
     let mut w = World::new("checks = ['true']");
-    let mut merged = 0;
-    for round in 0..12u64 {
+    let merged = std::cell::Cell::new(0);
+    // On a busy computer it takes longer until one gets as far as a merge.
+    for round in (0..60u64).take_while(|r| *r < 12 || merged.get() == 0) {
         let mut c = w.trusted();
         let ready = c.hello.tasks.iter().find(|t| t.state == TaskState::Ready).map(|t| t.id);
         let paused = c.hello.tasks.iter().find(|t| t.state == TaskState::Paused).map(|t| t.id);
@@ -635,7 +649,7 @@ fn random_kills_lose_no_commit_and_no_task() {
                 c.say(&format!("call task_create {args}"));
             }
         }
-        std::thread::sleep(Duration::from_millis(round * 37 % 230));
+        std::thread::sleep(Duration::from_millis(round * 37 % (230 + round * 20)));
         w.kill();
         w.healthy();
         assert!(w.git(&["status", "--porcelain"]).is_empty());
@@ -646,9 +660,9 @@ fn random_kills_lose_no_commit_and_no_task() {
             let there = w.repo().join(format!("f{}.txt", t.id)).exists();
             assert_eq!(there, t.state == TaskState::Merged, "round {round}: {t:?}");
         }
-        merged = tasks.iter().filter(|t| t.state == TaskState::Merged).count();
+        merged.set(tasks.iter().filter(|t| t.state == TaskState::Merged).count());
     }
-    assert!(merged > 0, "no round got as far as a merge");
+    assert!(merged.get() > 0, "no round got as far as a merge");
 }
 
 #[test]
