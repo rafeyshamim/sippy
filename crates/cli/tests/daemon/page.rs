@@ -202,10 +202,34 @@ fn a_refusal_is_shown() {
     let Some(mut b) = Browser::new(&w) else { return };
     b.pair(&page);
     for _ in 0..5 {
-        b.js("send({t: 'merge', task: 9})");
+        b.js("send({t: 'merge', task: 9, into: 'main'})");
         std::thread::sleep(Duration::from_millis(80));
         assert_eq!(b.js("$('note').textContent"), "there is no T9");
     }
+}
+
+#[test]
+fn a_yes_on_the_phone_counts_for_the_branch_it_named() {
+    let w = World::new("checks = []");
+    let mut l = w.trusted();
+    l.create("write b.txt x");
+    l.task(1, TaskState::Ready);
+    let page = w.page();
+    let Some(mut b) = Browser::new(&w) else { return };
+    b.pair(&page);
+    let tap = "[...document.querySelectorAll('#tasks button')].find((x) => x.textContent === 'Merge').click()";
+    // The branch changes, and the page hears of it, while the question is open.
+    b.js("globalThis.asked = []; confirm = (q) => { asked.push(q); info = {...info, branch: 'other'}; return true; }");
+    w.git(&["checkout", "-q", "-b", "other"]);
+    b.js(tap);
+    b.until("$('note').textContent.includes('on other now, not on main')");
+    assert!(b.js("asked[0]").as_str().unwrap().starts_with("Merge T1 into main? Change a file"));
+    assert_eq!(w.git(&["log", "--format=%s", "other"]), "first");
+    // Asked again, for the branch of now.
+    b.js(tap);
+    l.task(1, TaskState::Merged);
+    assert_eq!(b.js("asked.length"), 2);
+    assert_eq!(w.git(&["log", "-1", "--format=%s", "other"]), "Change a file");
 }
 
 #[test]

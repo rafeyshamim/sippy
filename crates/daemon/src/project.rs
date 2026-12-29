@@ -710,9 +710,9 @@ impl Project {
                 self.still_trusted()?;
                 self.task_resume(task)?;
             }
-            Request::Merge { task } => {
+            Request::Merge { task, into } => {
                 self.still_trusted()?;
-                self.merge(task, &self.branch.clone()).await?;
+                self.merge(task, &into).await?;
             }
             Request::Discard { task } => self.discard(task).await?,
             Request::Diff { task } => {

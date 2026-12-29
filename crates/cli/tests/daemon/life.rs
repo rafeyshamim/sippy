@@ -88,7 +88,7 @@ fn a_merge_brings_only_the_change_of_the_task() {
     w.put("c.txt", "x");
     w.git(&["add", "-A"]);
     w.git(&["commit", "-q", "--amend", "-m", "better"]);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(tree(&w), "a.txt\nb.txt\nc.txt\nsippy.toml");
     assert_eq!(w.git(&["log", "--format=%s"]), "Change a file\nbetter\nfirst");
@@ -101,11 +101,14 @@ fn a_yes_counts_only_for_the_branch_it_was_given_for() {
     c.create("write b.txt x");
     c.task(1, TaskState::Ready);
     w.git(&["checkout", "-q", "-b", "other"]);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     let e = c.error();
     assert!(e.contains("on other now, not on main"), "{e}");
     assert_eq!(w.git(&["log", "--format=%s", "other"]), "first");
     c.until(|r| matches!(r, Reply::Info(i) if i.branch == "other"));
+    // Also when sippy knows about the new branch by now: the user was asked about main.
+    c.send(Request::Merge { task: 1, into: "main".into() });
+    assert!(c.error().contains("on other now, not on main"));
     // The orchestrator's question names the branch of now, and holds only for that.
     c.say("call task_merge {\"task\":1}");
     let a = c.approval();
@@ -116,7 +119,7 @@ fn a_yes_counts_only_for_the_branch_it_was_given_for() {
     c.decide(&a, true, false, "");
     let text = c.answer();
     assert!(text.contains("on main now, not on other"), "{text}");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.git(&["log", "--format=%s", "main"]), "Change a file\nfirst");
 }
@@ -152,10 +155,12 @@ fn a_kill_while_the_branch_is_brought_in_does_not_block_the_merge() {
     c.task(1, TaskState::Ready);
     w.put("c.txt", "x");
     w.commit("second");
-    killed_at(&mut w, "write-tree", |w| w.trusted().send(Request::Merge { task: 1 }));
+    killed_at(&mut w, "write-tree", |w| {
+        w.trusted().send(Request::Merge { task: 1, into: "main".into() })
+    });
     let mut c = w.client();
     assert_eq!(c.hello.tasks[0].state, TaskState::Ready);
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(tree(&w), "a.txt\nb.txt\nc.txt\nsippy.toml");
 }
@@ -178,7 +183,7 @@ fn a_kill_while_the_worktree_is_made_costs_nothing() {
         } else {
             c.send(Request::TaskResume { task: 1 });
             c.task(1, TaskState::Ready);
-            c.send(Request::Merge { task: 1 });
+            c.send(Request::Merge { task: 1, into: "main".into() });
             c.task(1, TaskState::Merged);
             assert_eq!(w.read("b.txt"), "x\n");
         }
@@ -192,7 +197,7 @@ fn a_kill_while_cleaning_up_leaves_no_branch() {
     let mut c = w.trusted();
     c.create("write b.txt x");
     c.task(1, TaskState::Ready);
-    killed_at(&mut w, "-D", |w| w.trusted().send(Request::Merge { task: 1 }));
+    killed_at(&mut w, "-D", |w| w.trusted().send(Request::Merge { task: 1, into: "main".into() }));
     let c = w.client();
     assert_eq!(c.hello.tasks[0].state, TaskState::Merged);
     nothing_left(&w);
@@ -340,7 +345,7 @@ fn a_full_disk_loses_nothing_and_is_told() {
     c.until(|r| matches!(r, Reply::Task(t) if t.state == TaskState::Discarded));
     c.create("write b.txt x");
     c.task(2, TaskState::Ready);
-    c.send(Request::Merge { task: 2 });
+    c.send(Request::Merge { task: 2, into: "main".into() });
     c.task(2, TaskState::Merged);
     assert_eq!(w.read("b.txt"), "x\n", "{t:?}");
     w.healthy();

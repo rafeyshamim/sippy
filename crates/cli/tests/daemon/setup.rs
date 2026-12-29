@@ -30,7 +30,7 @@ fn packages_come_before_the_work_and_stay_out_of_the_change() {
     assert_eq!((t.checks, t.added, t.removed), (Some(true), 1, 0), "{t:?}");
     let log = c.log(1);
     assert!(log.contains("a.txt\n\nnode_modules:\nx"), "{log}");
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.git(&["show", "--name-only", "--format=", "HEAD"]), "b.txt");
     assert_eq!(w.read("a.txt"), "one\n");
@@ -72,7 +72,7 @@ fn a_new_package_needs_a_yes() {
     for part in ["Nothing to bring", "The packages are there.", "All checks passed."] {
         assert!(log.contains(part), "{part}: {log}");
     }
-    c.send(Request::Merge { task: 1 });
+    c.send(Request::Merge { task: 1, into: "main".into() });
     c.task(1, TaskState::Merged);
     assert_eq!(w.git(&["show", "--name-only", "--format=", "HEAD"]), "package.json");
 }

@@ -37,6 +37,8 @@ pub enum Request {
     },
     Merge {
         task: u32,
+        /// The branch the user was shown. Their yes counts for no other one.
+        into: String,
     },
     Discard {
         task: u32,
